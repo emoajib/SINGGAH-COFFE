@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"fmt"
 	"log"
 	"sync"
 	"time"
@@ -18,9 +19,11 @@ type cacheEntry struct {
 }
 
 var (
-	dashboardCache map[uint]*cacheEntry
-	dashboardMu    sync.RWMutex
-	cacheTTL       = 30 * time.Second
+	// Cache key is a composite string (start|end|outlet) to avoid hash
+	// collisions that could leak dashboard data across outlets/periods.
+	dashboardCache   map[string]*cacheEntry
+	dashboardMu      sync.RWMutex
+	cacheTTL         = 30 * time.Second
 	cacheCleanupOnce sync.Once
 )
 
@@ -74,10 +77,19 @@ func NewReportUsecase(db *gorm.DB) *ReportUsecase {
 }
 
 func (uc *ReportUsecase) GetDashboardSummary(start, end string, outletID ...uint) (*entity.DashboardSummary, error) {
-	key := cacheKey(hashString(start+end))
-	if len(outletID) > 0 {
-		key = cacheKey(hashString(start+end), outletID[0])
+	if start == "" {
+		now := time.Now()
+		start = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Format("2006-01-02 15:04:05")
 	}
+	if end == "" {
+		now := time.Now()
+		end = time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, now.Location()).Format("2006-01-02 15:04:05")
+	}
+	effectiveOutletID := uint(0)
+	if len(outletID) > 0 {
+		effectiveOutletID = outletID[0]
+	}
+	key := fmt.Sprintf("%s|%s|%d", start, end, effectiveOutletID)
 
 	// Fast path: return cached copy if fresh
 	dashboardMu.RLock()
@@ -97,26 +109,17 @@ func (uc *ReportUsecase) GetDashboardSummary(start, end string, outletID ...uint
 		return &copy, nil
 	}
 
-	if start == "" {
-		now := time.Now()
-		start = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Format("2006-01-02 15:04:05")
-	}
-	if end == "" {
-		now := time.Now()
-		end = time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, now.Location()).Format("2006-01-02 15:04:05")
-	}
-
 	since := start
 	sinceWeek := time.Now().AddDate(0, 0, -6).Format("2006-01-02 00:00:00")
 	// Vetted by AI - Manual Review Required by Senior Engineer/Manager
 	sinceMonth := time.Now().AddDate(0, 0, -29).Format("2006-01-02 00:00:00")
 	sinceYear := time.Now().AddDate(-1, 0, 0).Format("2006-01-02 00:00:00")
 
-	totalSales, err := uc.orderRepo.GetTotalSalesSince(since, outletID...)
+	totalSales, err := uc.orderRepo.GetTotalSalesRange(start, end, outletID...)
 	if err != nil {
 		log.Printf("[WARN] dashboard: failed to fetch total sales: %v", err)
 	}
-	transactionsToday, _ := uc.orderRepo.CountSince(since, outletID...)
+	transactionsToday, _ := uc.orderRepo.CountRange(start, end, outletID...)
 	activeOrders, _ := uc.orderRepo.CountByStatus("Pending", outletID...)
 
 	// Check if stock alerts are enabled
@@ -130,11 +133,11 @@ func (uc *ReportUsecase) GetDashboardSummary(start, end string, outletID ...uint
 		}
 	}
 
-	totalCogs, err := uc.orderItemRepo.GetTotalCogsSince("Completed", since, outletID...)
+	totalCogs, err := uc.orderItemRepo.GetTotalCogsRange(start, end, outletID...)
 	if err != nil {
 		log.Printf("[WARN] dashboard: failed to fetch COGS: %v", err)
 	}
-	totalExpenses, err := uc.expenseRepo.GetTotalSince(since, outletID...)
+	totalExpenses, err := uc.expenseRepo.GetTotalRange(start, end, outletID...)
 	if err != nil {
 		log.Printf("[WARN] dashboard: failed to fetch total expenses: %v", err)
 	}
@@ -191,7 +194,7 @@ func (uc *ReportUsecase) GetDashboardSummary(start, end string, outletID ...uint
 	}
 
 	if dashboardCache == nil {
-		dashboardCache = make(map[uint]*cacheEntry)
+		dashboardCache = make(map[string]*cacheEntry)
 	} else {
 		// Evict expired entries to prevent unbounded memory growth
 		now := time.Now()
@@ -206,26 +209,6 @@ func (uc *ReportUsecase) GetDashboardSummary(start, end string, outletID ...uint
 		timestamp: time.Now(),
 	}
 	return summary, nil
-}
-
-func hashString(s string) uint {
-	h := uint(2166136261)
-	for i := 0; i < len(s); i++ {
-		h ^= uint(s[i])
-		h *= 16777619
-	}
-	return h
-}
-
-// Vetted by AI - Manual Review Required by Senior Engineer/Manager
-// cacheKey derives a collision-resistant cache key from input parameters (hash, outletID, etc.)
-func cacheKey(extra ...uint) uint {
-	h := uint(2166136261)
-	for i, v := range extra {
-		h ^= v ^ uint(i+1)
-		h *= 16777619
-	}
-	return h
 }
 
 func (uc *ReportUsecase) GetSalesSummary(outletID ...uint) *entity.SalesSummaryResponse {
@@ -340,18 +323,18 @@ func (uc *ReportUsecase) GetProfitLossReport(start, end string, outletID ...uint
 	netProfit := grossProfit - totalExpenses
 
 	return &entity.ProfitLossReport{
-		StartDate:        start,
-		EndDate:          end,
-		Revenue:          revenue,
-		Cogs:             cogs,
-		GrossProfit:      grossProfit,
-		Expenses:         mergedExpenses,
-		TotalExpenses:    totalExpenses,
+		StartDate:          start,
+		EndDate:            end,
+		Revenue:            revenue,
+		Cogs:               cogs,
+		GrossProfit:        grossProfit,
+		Expenses:           mergedExpenses,
+		TotalExpenses:      totalExpenses,
 		InventoryPurchases: inventoryPurchases,
-		NetProfit:        netProfit,
-		CashBookIncome:   cbIncome,
-		CashBookExpense:  cbExpense,
-		PaymentBreakdown: bucketed,
+		NetProfit:          netProfit,
+		CashBookIncome:     cbIncome,
+		CashBookExpense:    cbExpense,
+		PaymentBreakdown:   bucketed,
 	}, nil
 }
 

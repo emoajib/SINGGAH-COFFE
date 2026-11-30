@@ -190,6 +190,7 @@ func (r *orderRepository) UpdateIfUnpaid(order *entity.Order) (int64, error) {
 		Updates(updates)
 	return res.RowsAffected, res.Error
 }
+
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 func (r *orderRepository) GetTotalSalesSince(since string, outletID ...uint) (float64, error) {
 	tx := r.db.Model(&models.Order{}).Where("COALESCE(order_time, created_at) >= ? AND status = ?", since, "Completed")
@@ -220,6 +221,16 @@ func (r *orderRepository) GetSalesByPaymentMethod(start, end string, outletID ..
 
 func (r *orderRepository) CountSince(since string, outletID ...uint) (int64, error) {
 	tx := r.db.Model(&models.Order{}).Where("COALESCE(order_time, created_at) >= ? AND status = 'Completed'", since)
+	tx = scopeOutlet(tx, "orders", outletID...)
+	var count int64
+	err := tx.Count(&count).Error
+	return count, err
+}
+
+// CountRange menghitung order Completed dalam rentang tanggal (inklusif).
+func (r *orderRepository) CountRange(start, end string, outletID ...uint) (int64, error) {
+	tx := r.db.Model(&models.Order{}).
+		Where("DATE(COALESCE(order_time, created_at)) BETWEEN DATE(?) AND DATE(?) AND status = 'Completed'", start, end)
 	tx = scopeOutlet(tx, "orders", outletID...)
 	var count int64
 	err := tx.Count(&count).Error
@@ -375,15 +386,20 @@ func toDomainOrder(m *models.Order) *entity.Order {
 		KitchenStatus:    m.KitchenStatus,
 		PreparationNotes: m.PreparationNotes,
 		OrderSource:      m.OrderSource,
-		IdempotencyKey:   func() string { if m.IdempotencyKey==nil {return ""}; return *m.IdempotencyKey }(),
-		CustomerPhone:    m.CustomerPhone,
-		TrackingToken:    m.TrackingToken,
-		PickupCode:       m.PickupCode,
-		QueuedAt:         m.QueuedAt,
-		PreparingAt:      m.PreparingAt,
-		ReadyAt:          m.ReadyAt,
-		ServedAt:         m.ServedAt,
-		OrderItems:       make([]entity.OrderItem, len(m.OrderItems)),
+		IdempotencyKey: func() string {
+			if m.IdempotencyKey == nil {
+				return ""
+			}
+			return *m.IdempotencyKey
+		}(),
+		CustomerPhone: m.CustomerPhone,
+		TrackingToken: m.TrackingToken,
+		PickupCode:    m.PickupCode,
+		QueuedAt:      m.QueuedAt,
+		PreparingAt:   m.PreparingAt,
+		ReadyAt:       m.ReadyAt,
+		ServedAt:      m.ServedAt,
+		OrderItems:    make([]entity.OrderItem, len(m.OrderItems)),
 	}
 	for i, item := range m.OrderItems {
 		o.OrderItems[i] = entity.OrderItem{
@@ -434,14 +450,20 @@ func toModelOrder(e *entity.Order) *models.Order {
 		KitchenStatus:    e.KitchenStatus,
 		PreparationNotes: e.PreparationNotes,
 		OrderSource:      e.OrderSource,
-		IdempotencyKey:   func() *string { if e.IdempotencyKey=="" {return nil}; v:=e.IdempotencyKey; return &v }(),
-		CustomerPhone:    e.CustomerPhone,
-		TrackingToken:    e.TrackingToken,
-		PickupCode:       e.PickupCode,
-		QueuedAt:         e.QueuedAt,
-		PreparingAt:      e.PreparingAt,
-		ReadyAt:          e.ReadyAt,
-		ServedAt:         e.ServedAt,
+		IdempotencyKey: func() *string {
+			if e.IdempotencyKey == "" {
+				return nil
+			}
+			v := e.IdempotencyKey
+			return &v
+		}(),
+		CustomerPhone: e.CustomerPhone,
+		TrackingToken: e.TrackingToken,
+		PickupCode:    e.PickupCode,
+		QueuedAt:      e.QueuedAt,
+		PreparingAt:   e.PreparingAt,
+		ReadyAt:       e.ReadyAt,
+		ServedAt:      e.ServedAt,
 	}
 }
 

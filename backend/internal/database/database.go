@@ -4,12 +4,12 @@ import (
 	"context"
 	"log"
 	"os"
-	"strings"
-	"time"
 	"singgah-pos-backend/internal/config"
 	"singgah-pos-backend/internal/domain/entity"
 	"singgah-pos-backend/internal/models"
 	"singgah-pos-backend/internal/pkg/password"
+	"strings"
+	"time"
 
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
@@ -109,8 +109,8 @@ func Connect(cfg config.Config) *gorm.DB {
 			&models.CashRegister{},
 			&models.CashBook{},
 			&models.ProductionTarget{},
-		&models.StockOpname{},
-		&models.StockOpnameItem{},
+			&models.StockOpname{},
+			&models.StockOpnameItem{},
 			&models.ProfitSharingPeriod{},
 			&models.PSAKAccount{},
 			&models.PSAKJournalEntry{},
@@ -183,8 +183,10 @@ func Connect(cfg config.Config) *gorm.DB {
 			{Key: "outlet_name", Value: "Singgah Coffee", SettingGroup: "profile"},
 			{Key: "outlet_phone", Value: "", SettingGroup: "profile"},
 			{Key: "outlet_address", Value: "", SettingGroup: "profile"},
-			{Key: "tax_percentage", Value: "10", SettingGroup: "tax"},
-			{Key: "service_charge", Value: "5", SettingGroup: "tax"},
+			// Singgah Coffee tidak menerapkan pajak & service charge.
+			// Nilai default 0; owner tetap dapat mengubahnya di Settings bila perlu.
+			{Key: "tax_percentage", Value: "0", SettingGroup: "tax"},
+			{Key: "service_charge", Value: "0", SettingGroup: "tax"},
 			{Key: "printer_connection", Value: "network", SettingGroup: "printer"},
 			{Key: "printer_ip", Value: "", SettingGroup: "printer"},
 			{Key: "printer_bluetooth_address", Value: "", SettingGroup: "printer"},

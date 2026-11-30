@@ -9,6 +9,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `CHANGELOG.md` — changelog terpusat.
 
 ### Changed
+- Default seed pajak & service charge menjadi `0` (Singgah Coffee tidak menerapkan keduanya).
+- Vite `manualChunks` memisahkan vendor xlsx/charts/react agar chunk utama lebih kecil.
 - Sinkronisasi versi Go (1.25) dan referensi usang di `AGENT.md`, `PROJECT_STATUS.md`, `known-issues.md`, `DEPLOY.md`.
 - CI: lint workflow (actionlint) dijalankan di job backend; tag rilis memakai output step
   (`steps.sha.outputs.short`) alih-alih `env.SHORT_SHA` agar lolos validasi workflow.
@@ -16,6 +18,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [2026-11] - Profit sharing multi-shift
 ### Fixed
+- `fix(report)`: cache dashboard memakai key komposit `start|end|outlet` (bukan hash 32-bit) untuk mencegah kebocoran data antar-outlet/periode.
+- `fix(report)`: dashboard summary kini menghormati tanggal `end` untuk total sales, transaksi, COGS, dan expense.
 - `fix(profit-sharing)`: aktifkan multi-shift untuk staf all-day yang punya attendance.
 
 ## [2026-10] - Infra & offline

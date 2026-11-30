@@ -83,7 +83,7 @@ func TestReportUsecase_GetProfitLossReportWithData(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, 50000.0, report.Revenue)
-	assert.Equal(t, 20000.0, report.Cogs)  // cost(10000) * quantity(2)
+	assert.Equal(t, 20000.0, report.Cogs)        // cost(10000) * quantity(2)
 	assert.Equal(t, 30000.0, report.GrossProfit) // 50000 - 20000
 	assert.Equal(t, 5000.0, report.TotalExpenses)
 	assert.Equal(t, 25000.0, report.NetProfit) // 30000 - 5000
@@ -101,9 +101,9 @@ func TestReportUsecase_GetDashboardSummary(t *testing.T) {
 
 	// Seed the enable_stock_alerts setting
 	db.Create(&models.Setting{
-		Key:           "enable_stock_alerts",
-		Value:         "true",
-		SettingGroup:  "notifications",
+		Key:          "enable_stock_alerts",
+		Value:        "true",
+		SettingGroup: "notifications",
 	})
 
 	order := &models.Order{
@@ -127,17 +127,53 @@ func TestReportUsecase_GetDashboardSummary(t *testing.T) {
 		Name:         "Critical Item",
 		Unit:         "pcs",
 		CurrentStock: 5, KedaiStock: 5,
-		MinStock:     10,
-		CostPerUnit:  100,
+		MinStock:    10,
+		CostPerUnit: 100,
 	})
 
-	summary, err := uc.GetDashboardSummary("", "")
+	summary, err := uc.GetDashboardSummary("2020-01-01 00:00:00", "2030-12-31 23:59:59")
 
 	assert.NoError(t, err)
 	assert.NotNil(t, summary)
 	assert.Equal(t, 75000.0, summary.TotalSales)
 	assert.Equal(t, int64(1), summary.TransactionsToday)
 	assert.GreaterOrEqual(t, summary.LowStockCount, int64(1))
+}
+
+// TestReportUsecase_DashboardCache_IsolatedPerOutletAndPeriod memastikan cache
+// dashboard tidak bocor antar-outlet maupun antar-periode (regresi A5).
+func TestReportUsecase_DashboardCache_IsolatedPerOutletAndPeriod(t *testing.T) {
+	dashboardMu.Lock()
+	dashboardCache = nil
+	dashboardMu.Unlock()
+
+	db := setupReportTestDB()
+	defer func() { sqlDB, _ := db.DB(); sqlDB.Close() }()
+	uc := createReportUsecase(db)
+
+	now := time.Now()
+	db.Create(&models.Order{
+		OrderNumber: "ORD-OUTLET-1", OutletID: 1, TotalAmount: 10000,
+		PaymentMethod: "Cash", PaymentStatus: "Paid", Status: "Completed", OrderTime: now,
+	})
+	db.Create(&models.Order{
+		OrderNumber: "ORD-OUTLET-2", OutletID: 2, TotalAmount: 20000,
+		PaymentMethod: "Cash", PaymentStatus: "Paid", Status: "Completed", OrderTime: now,
+	})
+
+	start, end := "2020-01-01 00:00:00", "2030-12-31 23:59:59"
+	s1, err := uc.GetDashboardSummary(start, end, 1)
+	assert.NoError(t, err)
+	s2, err := uc.GetDashboardSummary(start, end, 2)
+	assert.NoError(t, err)
+	assert.Equal(t, 10000.0, s1.TotalSales)
+	assert.Equal(t, 20000.0, s2.TotalSales)
+
+	// Periode berbeda harus memakai entri cache berbeda dan menghormati `end`.
+	s3, err := uc.GetDashboardSummary("2020-01-01 00:00:00", "2020-01-02 00:00:00", 1)
+	assert.NoError(t, err)
+	assert.Equal(t, 0.0, s3.TotalSales)
+	assert.Equal(t, int64(0), s3.TransactionsToday)
 }
 
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager

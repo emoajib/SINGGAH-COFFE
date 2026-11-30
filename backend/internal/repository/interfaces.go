@@ -77,6 +77,7 @@ type OrderRepository interface {
 	GetTotalSalesRange(start, end string, outletID ...uint) (float64, error)
 	GetSalesByPaymentMethod(start, end string, outletID ...uint) ([]entity.PaymentBreakdown, error)
 	CountSince(since string, outletID ...uint) (int64, error)
+	CountRange(start, end string, outletID ...uint) (int64, error)
 	CountByStatus(status string, outletID ...uint) (int64, error)
 	GetSumByStatusSince(status, start, end, timeFormat string, outletID ...uint) ([]entity.TrendPoint, error)
 	// BEP
@@ -114,6 +115,7 @@ type ExpenseRepository interface {
 	Delete(id uint) error
 	GetTotal(outletID ...uint) (float64, error)
 	GetTotalSince(since string, outletID ...uint) (float64, error)
+	GetTotalRange(start, end string, outletID ...uint) (float64, error)
 	GetBreakdownRange(start, end string, outletID ...uint) ([]entity.ExpenseDetail, error)
 	// BEP
 	GetTotalByCostType(costType, start, end string, outletID ...uint) (float64, error)
@@ -415,4 +417,3 @@ type AuditLogRepository interface {
 	Create(l *entity.AuditLog) error
 	FindByEntity(entitas string, entitasID uint, outletID uint) ([]entity.AuditLog, error)
 }
-

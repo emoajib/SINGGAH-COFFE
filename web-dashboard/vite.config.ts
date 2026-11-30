@@ -60,6 +60,22 @@ export default defineConfig({
             "@": path.resolve(__dirname, "./src"),
         },
     },
+    build: {
+        rollupOptions: {
+            output: {
+                // Pisahkan vendor besar agar chunk utama tidak melebihi batas
+                // peringatan Vite dan browser dapat mem-cache vendor secara terpisah.
+                manualChunks(id) {
+                    if (!id.includes('node_modules')) return
+                    if (id.includes('xlsx')) return 'vendor-xlsx'
+                    if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts'
+                    // Sisanya (React, Redux, router, dsb.) dalam satu vendor
+                    // agar tidak terbentuk circular chunk antar-group.
+                    return 'vendor'
+                },
+            },
+        },
+    },
     server: {
         host: '0.0.0.0',
         port: 3000,

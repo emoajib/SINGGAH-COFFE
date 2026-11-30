@@ -83,17 +83,17 @@ func (r *expenseRepository) Create(expense *entity.Expense) error {
 		method = "Cash"
 	}
 	m := &models.Expense{
-		Title:         expense.Title,
-		Amount:        expense.Amount,
-		Category:      expense.Category,
-		CostType:      expense.CostType,
-		PaymentMethod: method,
-		Date:          expense.Date,
-		Description:   expense.Description,
-		Notes:         expense.Notes,
-		OutletID:      expense.OutletID,
+		Title:           expense.Title,
+		Amount:          expense.Amount,
+		Category:        expense.Category,
+		CostType:        expense.CostType,
+		PaymentMethod:   method,
+		Date:            expense.Date,
+		Description:     expense.Description,
+		Notes:           expense.Notes,
+		OutletID:        expense.OutletID,
 		ShiftInstanceID: expense.ShiftInstanceID,
-		IsShared:      expense.IsShared,
+		IsShared:        expense.IsShared,
 	}
 	if err := r.db.Create(m).Error; err != nil {
 		return err
@@ -109,16 +109,16 @@ func (r *expenseRepository) Update(expense *entity.Expense) error {
 		method = "Cash"
 	}
 	return r.db.Model(&models.Expense{}).Where("id = ?", expense.ID).Updates(map[string]interface{}{
-		"title":          expense.Title,
-		"amount":         expense.Amount,
-		"category":       expense.Category,
-		"cost_type":      expense.CostType,
-		"payment_method": method,
-		"date":           expense.Date,
-		"description":    expense.Description,
-		"notes":          expense.Notes,
+		"title":             expense.Title,
+		"amount":            expense.Amount,
+		"category":          expense.Category,
+		"cost_type":         expense.CostType,
+		"payment_method":    method,
+		"date":              expense.Date,
+		"description":       expense.Description,
+		"notes":             expense.Notes,
 		"shift_instance_id": expense.ShiftInstanceID,
-		"is_shared":      expense.IsShared,
+		"is_shared":         expense.IsShared,
 	}).Error
 }
 
@@ -172,6 +172,17 @@ func (r *expenseRepository) ClassifyBulkShared(outletID uint, start, end string)
 
 func (r *expenseRepository) GetTotalSince(since string, outletID ...uint) (float64, error) {
 	tx := r.db.Model(&models.Expense{}).Where("date >= ?", since).Select("COALESCE(SUM(amount), 0)")
+	tx = scopeOutlet(tx, "expenses", outletID...)
+	var total float64
+	err := tx.Row().Scan(&total)
+	return total, err
+}
+
+// GetTotalRange menjumlahkan expense dalam rentang tanggal (inklusif).
+func (r *expenseRepository) GetTotalRange(start, end string, outletID ...uint) (float64, error) {
+	tx := r.db.Model(&models.Expense{}).
+		Where("DATE(date) BETWEEN DATE(?) AND DATE(?)", start, end).
+		Select("COALESCE(SUM(amount), 0)")
 	tx = scopeOutlet(tx, "expenses", outletID...)
 	var total float64
 	err := tx.Row().Scan(&total)
@@ -244,19 +255,19 @@ func toDomainExpense(m *models.Expense) *entity.Expense {
 		method = "Cash"
 	}
 	return &entity.Expense{
-		ID:            m.ID,
-		Title:         m.Title,
-		Amount:        m.Amount,
-		Category:      m.Category,
-		CostType:      m.CostType,
-		PaymentMethod: method,
-		Date:          m.Date,
-		Description:   m.Description,
-		Notes:         m.Notes,
-		OutletID:      m.OutletID,
+		ID:              m.ID,
+		Title:           m.Title,
+		Amount:          m.Amount,
+		Category:        m.Category,
+		CostType:        m.CostType,
+		PaymentMethod:   method,
+		Date:            m.Date,
+		Description:     m.Description,
+		Notes:           m.Notes,
+		OutletID:        m.OutletID,
 		ShiftInstanceID: m.ShiftInstanceID,
-		IsShared:      m.IsShared,
-		CreatedAt:     m.CreatedAt,
+		IsShared:        m.IsShared,
+		CreatedAt:       m.CreatedAt,
 	}
 }
 
