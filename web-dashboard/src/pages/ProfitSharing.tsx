@@ -227,6 +227,7 @@ export default function ProfitSharing() {
   const [detailPeriod, setDetailPeriod] = useState<ProfitSharingPeriod | null>(null)
   const [detailPeople, setDetailPeople] = useState<ProfitSharingPerson[]>([])
   const [loadingDetailPeople, setLoadingDetailPeople] = useState(false)
+  const [syncingAttendance, setSyncingAttendance] = useState(false)
   const [shiftConfigs, setShiftConfigs] = useState<ShiftConfig[]>([])
 
   // Cashbon Modal state
@@ -1096,6 +1097,29 @@ export default function ProfitSharing() {
       }
     } catch (e: any) {
       toast({ title: "Error", description: e?.response?.data?.error || "Gagal hitung ulang", variant: "error" })
+    }
+  }
+
+  const handleSyncAttendance = async (id: number) => {
+    setSyncingAttendance(true)
+    try {
+      const result = await ProfitSharingService.syncAttendance(id)
+      toast({
+        title: result.updated > 0 ? "Kehadiran Tersinkron" : "Tidak Ada Data Cocok",
+        description: result.message,
+        variant: result.updated > 0 ? "success" : "error",
+      })
+      if (detailPeriod && detailPeriod.id === id) {
+        const refreshedList = await ProfitSharingService.getAll()
+        const found = refreshedList.find(p => p.id === id)
+        if (found) setDetailPeriod(found)
+        const pList = await ProfitSharingService.getPeople(id)
+        setDetailPeople(pList || [])
+      }
+    } catch (e: any) {
+      toast({ title: "Error", description: e?.response?.data?.error || "Gagal sinkron kehadiran", variant: "error" })
+    } finally {
+      setSyncingAttendance(false)
     }
   }
 
@@ -2208,6 +2232,19 @@ export default function ProfitSharing() {
                     >
                       {recalculateMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
                       Sinkronkan Data
+                    </Button>
+                  )}
+                  {isDraft && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleSyncAttendance(detailPeriod.id)}
+                      disabled={syncingAttendance}
+                      className="border-emerald-300 text-emerald-700 hover:bg-emerald-50 gap-1.5 text-xs font-semibold"
+                      title="Tarik kehadiran barista dari modul Jadwal & Shift"
+                    >
+                      {syncingAttendance ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserCheck className="w-3.5 h-3.5" />}
+                      Sinkron Kehadiran
                     </Button>
                   )}
                   <Button

@@ -108,6 +108,11 @@ export const ProfitSharingService = {
     return response.data
   },
 
+  syncAttendance: async (periodId: number): Promise<{ updated: number; skipped: number; people: string[]; message: string }> => {
+    const response = await api.post(`/profit-sharing/${periodId}/sync-attendance`)
+    return response.data
+  },
+
   getShiftConfigs: async (): Promise<ShiftConfig[]> => {
     const response = await api.get<ShiftConfig[]>('/profit-sharing/shift-configs')
     return response.data

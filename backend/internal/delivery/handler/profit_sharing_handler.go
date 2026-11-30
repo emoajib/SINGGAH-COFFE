@@ -97,23 +97,23 @@ func (h *ProfitSharingHandler) PreviewReadOnly(c *gin.Context) {
 // dari endpoint lama, atau objek JSON ({"2026-10-01":[1]}) dari AttendanceModal
 // frontend. Keduanya dinormalisasi ke string di toEntity.
 type profitSharingPersonRequest struct {
-	ID                uint            `json:"id"`
-	PeriodID          uint            `json:"period_id"`
-	Name              string          `json:"name"`
-	Role              string          `json:"role"`
-	SharePct          float64         `json:"share_pct"`
-	GrossAmount       float64         `json:"gross_amount"`
-	LeaveReduction    float64         `json:"leave_reduction"`
-	CashbonReduction  float64         `json:"cashbon_reduction"`
-	Amount            float64         `json:"amount"`
-	IsOnLeave         bool            `json:"is_on_leave"`
-	LeaveDays         int             `json:"leave_days"`
-	LeaveDates        string          `json:"leave_dates"`
-	RemainingBalance  float64         `json:"remaining_balance"`
-	Attendance        json.RawMessage `json:"attendance,omitempty"`
-	ShiftIDs          []uint          `json:"shift_ids,omitempty"`
-	ShiftNames        []string        `json:"shift_names,omitempty"`
-	ShiftPoolPcts     []float64       `json:"shift_pool_pcts,omitempty"`
+	ID               uint            `json:"id"`
+	PeriodID         uint            `json:"period_id"`
+	Name             string          `json:"name"`
+	Role             string          `json:"role"`
+	SharePct         float64         `json:"share_pct"`
+	GrossAmount      float64         `json:"gross_amount"`
+	LeaveReduction   float64         `json:"leave_reduction"`
+	CashbonReduction float64         `json:"cashbon_reduction"`
+	Amount           float64         `json:"amount"`
+	IsOnLeave        bool            `json:"is_on_leave"`
+	LeaveDays        int             `json:"leave_days"`
+	LeaveDates       string          `json:"leave_dates"`
+	RemainingBalance float64         `json:"remaining_balance"`
+	Attendance       json.RawMessage `json:"attendance,omitempty"`
+	ShiftIDs         []uint          `json:"shift_ids,omitempty"`
+	ShiftNames       []string        `json:"shift_names,omitempty"`
+	ShiftPoolPcts    []float64       `json:"shift_pool_pcts,omitempty"`
 }
 
 // normalizeAttendance mengubah RawMessage attendance menjadi string JSON
@@ -133,23 +133,23 @@ func normalizeAttendance(raw json.RawMessage) string {
 // toEntity converts request to domain entity.
 func (r *profitSharingPersonRequest) toEntity() entity.ProfitSharingPerson {
 	return entity.ProfitSharingPerson{
-		ID:                r.ID,
-		PeriodID:          r.PeriodID,
-		Name:              r.Name,
-		Role:              r.Role,
-		SharePct:          r.SharePct,
-		GrossAmount:       r.GrossAmount,
-		LeaveReduction:    r.LeaveReduction,
-		CashbonReduction:  r.CashbonReduction,
-		Amount:            r.Amount,
-		IsOnLeave:         r.IsOnLeave,
-		LeaveDays:         r.LeaveDays,
-		LeaveDates:        r.LeaveDates,
-		RemainingBalance:  r.RemainingBalance,
-		Attendance:        normalizeAttendance(r.Attendance),
-		ShiftIDs:          r.ShiftIDs,
-		ShiftNames:        r.ShiftNames,
-		ShiftPoolPcts:     r.ShiftPoolPcts,
+		ID:               r.ID,
+		PeriodID:         r.PeriodID,
+		Name:             r.Name,
+		Role:             r.Role,
+		SharePct:         r.SharePct,
+		GrossAmount:      r.GrossAmount,
+		LeaveReduction:   r.LeaveReduction,
+		CashbonReduction: r.CashbonReduction,
+		Amount:           r.Amount,
+		IsOnLeave:        r.IsOnLeave,
+		LeaveDays:        r.LeaveDays,
+		LeaveDates:       r.LeaveDates,
+		RemainingBalance: r.RemainingBalance,
+		Attendance:       normalizeAttendance(r.Attendance),
+		ShiftIDs:         r.ShiftIDs,
+		ShiftNames:       r.ShiftNames,
+		ShiftPoolPcts:    r.ShiftPoolPcts,
 	}
 }
 
@@ -306,8 +306,8 @@ type setLeaveRequest struct {
 
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 type setAttendanceRequest struct {
-	PersonID    uint   `json:"person_id" binding:"required"`
-	Attendance  string `json:"attendance" binding:"required"` // JSON: map[date][]shiftID
+	PersonID   uint   `json:"person_id" binding:"required"`
+	Attendance string `json:"attendance" binding:"required"` // JSON: map[date][]shiftID
 }
 
 func (h *ProfitSharingHandler) SetLeave(c *gin.Context) {
@@ -350,6 +350,21 @@ func (h *ProfitSharingHandler) SetAttendance(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "kehadiran berhasil diupdate"})
+}
+
+// SyncAttendance menarik kehadiran aktual dari modul Jadwal & Shift.
+func (h *ProfitSharingHandler) SyncAttendance(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid period ID"})
+		return
+	}
+	result, err := h.usecase.SyncAttendanceFromOps(uint(id), getOutletID(c))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, result)
 }
 
 type addPersonRequest struct {

@@ -90,6 +90,40 @@ func (r *attendanceRepository) FindPending(outletID uint) ([]entity.Attendance, 
 	return res, nil
 }
 
+// FindByOutletRange mengambil kehadiran dalam rentang tanggal dengan data
+// shift instance (tanggal + shift_config_id) untuk sinkronisasi Bagi Hasil.
+func (r *attendanceRepository) FindByOutletRange(outletID uint, start, end string) ([]entity.Attendance, error) {
+	type row struct {
+		BaristaID     uint
+		BaristaName   string
+		Status        string
+		Tanggal       time.Time
+		ShiftConfigID uint
+	}
+	var rows []row
+	err := r.db.Table("attendances AS a").
+		Select("a.barista_id, a.barista_name, a.status, si.tanggal, si.shift_config_id").
+		Joins("JOIN shift_instances AS si ON si.id = a.shift_instance_id").
+		Where("a.outlet_id = ? AND DATE(si.tanggal) BETWEEN DATE(?) AND DATE(?)", outletID, start, end).
+		Order("si.tanggal ASC").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	res := make([]entity.Attendance, len(rows))
+	for i, row := range rows {
+		res[i] = entity.Attendance{
+			OutletID:      outletID,
+			BaristaID:     row.BaristaID,
+			BaristaName:   row.BaristaName,
+			Status:        row.Status,
+			Tanggal:       row.Tanggal.Format("2006-01-02"),
+			ShiftConfigID: row.ShiftConfigID,
+		}
+	}
+	return res, nil
+}
+
 func (r *attendanceRepository) CountPending(outletID uint) (int64, error) {
 	var count int64
 	q := r.db.Model(&models.Attendance{}).Where("disahkan = ?", false)

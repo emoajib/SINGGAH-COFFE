@@ -49,6 +49,7 @@ type ProfitSharingUsecase struct {
 	settingRepo             repository.SettingRepository
 	cashbonRepo             repository.BaristaCashbonRepository
 	shiftConfigRepo         repository.ShiftConfigRepository
+	attendanceRepo          repository.AttendanceRepository
 }
 
 func NewProfitSharingUsecase(db *gorm.DB) *ProfitSharingUsecase {
@@ -62,6 +63,7 @@ func NewProfitSharingUsecase(db *gorm.DB) *ProfitSharingUsecase {
 		settingRepo:             postgres.NewSettingRepository(db),
 		cashbonRepo:             postgres.NewBaristaCashbonRepository(db),
 		shiftConfigRepo:         postgres.NewShiftConfigRepository(db),
+		attendanceRepo:          postgres.NewAttendanceRepository(db),
 	}
 }
 
@@ -132,18 +134,18 @@ func splitEqualShare(pool float64, n int) (share, remainder float64) {
 
 // calcResult holds the result of a shared calculation used by Preview, Finalize, and Recalculate.
 type calcResult struct {
-	Basis          float64
-	Tax            float64
-	ServiceFee     float64
-	NetRevenue     float64
-	Cogs           float64
-	Expenses       float64
-	GrossMargin    float64
-	NetProfit      float64
-	SharingBasis   float64
-	KeeperAmount   float64
-	OwnerAmount    float64
-	SisaKas        float64 // B3: total sisa rupiah yang kembali ke kas
+	Basis             float64
+	Tax               float64
+	ServiceFee        float64
+	NetRevenue        float64
+	Cogs              float64
+	Expenses          float64
+	GrossMargin       float64
+	NetProfit         float64
+	SharingBasis      float64
+	KeeperAmount      float64
+	OwnerAmount       float64
+	SisaKas           float64 // B3: total sisa rupiah yang kembali ke kas
 	SelisihPendapatan float64 // revenue tak terpetakan ke jendela shift mana pun
 	SelisihCogs       float64 // COGS tak terpetakan ke jendela shift mana pun
 	// BasisDistributed: Σ basis shift yang benar-benar dibagi (mode multi-shift).
@@ -151,9 +153,9 @@ type calcResult struct {
 	// jendela shift). Single-shift: Distributed = SharingBasis, Unmapped = 0.
 	BasisDistributed float64
 	BasisUnmapped    float64
-	Products       []entity.ProductSalesVolume
-	PerProduct     []entity.ProductSharingDetail
-	PerProductJSON string
+	Products         []entity.ProductSalesVolume
+	PerProduct       []entity.ProductSharingDetail
+	PerProductJSON   string
 }
 
 // calcFinancials computes profit-sharing amounts from raw financial data.
@@ -430,7 +432,7 @@ func (uc *ProfitSharingUsecase) calcMultiShift(shifts []entity.ShiftConfig, star
 
 	type shiftCell struct {
 		revenue, cogs, expenses, grossMargin, netProfit, sharingBasis, ownerShare, pool float64
-		present []int
+		present                                                                         []int
 	}
 	// Angka harian per tipe shift dalam SATU query per shift (GROUP BY tanggal).
 	cells := make([]map[string]*shiftCell, len(shifts))
@@ -514,9 +516,9 @@ func (uc *ProfitSharingUsecase) calcMultiShift(shifts []entity.ShiftConfig, star
 	// Sisa rupiah -> kas toko (B3). Clamp kasbon setelah loop (B6).
 	type shiftAgg struct {
 		revenue, cogs, expenses, grossMargin, netProfit, sharingBasis, ownerShare, pool, dibagikan, sisa float64
-		hari    int
-		names   map[string]bool
-		dailies []entity.ShiftDailyDetail
+		hari                                                                                             int
+		names                                                                                            map[string]bool
+		dailies                                                                                          []entity.ShiftDailyDetail
 	}
 	aggs := make([]*shiftAgg, len(shifts))
 	for i := range aggs {
@@ -649,25 +651,25 @@ func (uc *ProfitSharingUsecase) calcMultiShift(shifts []entity.ShiftConfig, star
 		}
 		sort.Strings(names)
 		breakdown[i] = entity.ShiftBreakdown{
-			ShiftID:      s.ID,
-			ShiftName:    s.Name,
-			StartTime:    s.StartTime,
-			EndTime:      s.EndTime,
-			Revenue:      a.revenue,
-			Cogs:         a.cogs,
-			Expenses:     a.expenses,
-			GrossMargin:  a.grossMargin,
-			NetProfit:    a.netProfit,
-			SharingBasis: a.sharingBasis,
-			OwnerPct:     s.OwnerPct,
-			OwnerShare:   a.ownerShare,
-			BaristaPool:  a.pool,
-			JumlahPembagi: len(names),
-			DaftarPembagi: names,
+			ShiftID:         s.ID,
+			ShiftName:       s.Name,
+			StartTime:       s.StartTime,
+			EndTime:         s.EndTime,
+			Revenue:         a.revenue,
+			Cogs:            a.cogs,
+			Expenses:        a.expenses,
+			GrossMargin:     a.grossMargin,
+			NetProfit:       a.netProfit,
+			SharingBasis:    a.sharingBasis,
+			OwnerPct:        s.OwnerPct,
+			OwnerShare:      a.ownerShare,
+			BaristaPool:     a.pool,
+			JumlahPembagi:   len(names),
+			DaftarPembagi:   names,
 			JumlahDibagikan: a.dibagikan,
-			SisaKas:      a.sisa,
-			TotalHari:    a.hari,
-			RincianHarian: a.dailies,
+			SisaKas:         a.sisa,
+			TotalHari:       a.hari,
+			RincianHarian:   a.dailies,
 		}
 		if breakdown[i].DaftarPembagi == nil {
 			breakdown[i].DaftarPembagi = []string{}
@@ -866,28 +868,28 @@ func (uc *ProfitSharingUsecase) computeAndPersistDraft(start, end string, outlet
 	ratio = pc.ratio
 
 	period := entity.ProfitSharingPeriod{
-		OutletID:          outletID,
-		PeriodStart:       startDate, // disimpan ke DB; GORM akan gunakan loc=Local dari DSN
-		PeriodEnd:         endDate,
-		BasisAmount:       result.Basis,
-		TotalCogs:         result.Cogs,
-		TotalExpenses:     result.Expenses,
-		NetProfit:         result.NetProfit,
-		Ratio:             ratio,
-		KeeperAmount:      result.KeeperAmount,
-		OwnerAmount:       result.OwnerAmount,
-		Status:            "draft",
-		PerProduct:        result.PerProductJSON,
-		ExpensesBreakdown: string(expenseListJSON),
-		TaxNote:           taxNote,
-		BasisType:         basisType,
-		OwnerPct:          ownerPct,
-		PoolPct:           poolPct,
+		OutletID:           outletID,
+		PeriodStart:        startDate, // disimpan ke DB; GORM akan gunakan loc=Local dari DSN
+		PeriodEnd:          endDate,
+		BasisAmount:        result.Basis,
+		TotalCogs:          result.Cogs,
+		TotalExpenses:      result.Expenses,
+		NetProfit:          result.NetProfit,
+		Ratio:              ratio,
+		KeeperAmount:       result.KeeperAmount,
+		OwnerAmount:        result.OwnerAmount,
+		Status:             "draft",
+		PerProduct:         result.PerProductJSON,
+		ExpensesBreakdown:  string(expenseListJSON),
+		TaxNote:            taxNote,
+		BasisType:          basisType,
+		OwnerPct:           ownerPct,
+		PoolPct:            poolPct,
 		RatioEffectiveDate: &startDate,
-		RoundingRemainder: result.SisaKas,
-		BasisDistributed:  result.BasisDistributed,
-		ShiftsBreakdown:   marshalShiftBreakdown(shiftBreakdown),
-		People:            people,
+		RoundingRemainder:  result.SisaKas,
+		BasisDistributed:   result.BasisDistributed,
+		ShiftsBreakdown:    marshalShiftBreakdown(shiftBreakdown),
+		People:             people,
 	}
 
 	// M3: Handle error dari FindOverlappingPeriod
@@ -935,21 +937,21 @@ func (uc *ProfitSharingUsecase) computeAndPersistDraft(start, end string, outlet
 			shiftPoolPctsJSON, _ := json.Marshal(people[i].ShiftPoolPcts)
 
 			m := models.ProfitSharingPerson{
-				PeriodID:       people[i].PeriodID,
-				Name:           people[i].Name,
-				Role:           people[i].Role,
-				SharePct:       people[i].SharePct,
-				GrossAmount:    people[i].GrossAmount,
-				LeaveReduction: people[i].LeaveReduction,
+				PeriodID:         people[i].PeriodID,
+				Name:             people[i].Name,
+				Role:             people[i].Role,
+				SharePct:         people[i].SharePct,
+				GrossAmount:      people[i].GrossAmount,
+				LeaveReduction:   people[i].LeaveReduction,
 				CashbonReduction: people[i].CashbonReduction,
-				Amount:         people[i].Amount,
-				IsOnLeave:      people[i].IsOnLeave,
-				LeaveDays:      people[i].LeaveDays,
-				LeaveDates:     people[i].LeaveDates,
-				Attendance:     people[i].Attendance,
-				ShiftIDs:       string(shiftIDsJSON),
-				ShiftNames:     string(shiftNamesJSON),
-				ShiftPoolPcts:  string(shiftPoolPctsJSON),
+				Amount:           people[i].Amount,
+				IsOnLeave:        people[i].IsOnLeave,
+				LeaveDays:        people[i].LeaveDays,
+				LeaveDates:       people[i].LeaveDates,
+				Attendance:       people[i].Attendance,
+				ShiftIDs:         string(shiftIDsJSON),
+				ShiftNames:       string(shiftNamesJSON),
+				ShiftPoolPcts:    string(shiftPoolPctsJSON),
 			}
 			if err := tx.Create(&m).Error; err != nil {
 				tx.Rollback()
@@ -975,31 +977,31 @@ func (uc *ProfitSharingUsecase) Preview(start, end string, outletID uint, ratio 
 	return &entity.ProfitSharingPreview{
 		Period: *period,
 		Calculation: entity.Calculation{
-			BasisAmount:   result.Basis,
-			Tax:           result.Tax,
-			ServiceFee:    result.ServiceFee,
-			NetRevenue:    result.NetRevenue,
-			TotalCogs:     result.Cogs,
-			GrossProfit:   result.GrossMargin,
-			TotalExpenses: result.Expenses,
-			NetProfit:     result.NetProfit,
-			Ratio:         ratio,
-			KeeperShare:   result.KeeperAmount,
-			OwnerShare:    result.OwnerAmount,
-			Breakdown:     expenseList,
-			PerProduct:    result.PerProduct,
-			Status:        "draft",
-			Note:          period.TaxNote,
-			SisaKas:       result.SisaKas,
+			BasisAmount:       result.Basis,
+			Tax:               result.Tax,
+			ServiceFee:        result.ServiceFee,
+			NetRevenue:        result.NetRevenue,
+			TotalCogs:         result.Cogs,
+			GrossProfit:       result.GrossMargin,
+			TotalExpenses:     result.Expenses,
+			NetProfit:         result.NetProfit,
+			Ratio:             ratio,
+			KeeperShare:       result.KeeperAmount,
+			OwnerShare:        result.OwnerAmount,
+			Breakdown:         expenseList,
+			PerProduct:        result.PerProduct,
+			Status:            "draft",
+			Note:              period.TaxNote,
+			SisaKas:           result.SisaKas,
 			SelisihPendapatan: result.SelisihPendapatan,
 			SelisihCogs:       result.SelisihCogs,
 			BasisDistributed:  result.BasisDistributed,
 			BasisUnmapped:     result.BasisUnmapped,
-			DihitungPada:  time.Now().Format("2006-01-02 15:04:05"),
-			BasisType:     period.BasisType,
-			OwnerPct:      period.OwnerPct,
-			People:        people,
-			Shifts:        shiftBreakdown,
+			DihitungPada:      time.Now().Format("2006-01-02 15:04:05"),
+			BasisType:         period.BasisType,
+			OwnerPct:          period.OwnerPct,
+			People:            people,
+			Shifts:            shiftBreakdown,
 		},
 	}, nil
 }
@@ -1034,7 +1036,7 @@ func (uc *ProfitSharingUsecase) PreviewReadOnly(start, end string, outletID uint
 			SelisihPendapatan: result.SelisihPendapatan, SelisihCogs: result.SelisihCogs,
 			BasisDistributed: result.BasisDistributed, BasisUnmapped: result.BasisUnmapped,
 			DihitungPada: time.Now().Format("2006-01-02 15:04:05"),
-			BasisType: pc.basisType, OwnerPct: pc.ownerPct,
+			BasisType:    pc.basisType, OwnerPct: pc.ownerPct,
 			People: people, Shifts: pc.shiftBreakdown,
 		},
 	}, nil
@@ -1446,18 +1448,18 @@ func (uc *ProfitSharingUsecase) Recalculate(id uint, ratio float64, outletID ...
 	}
 
 	if err := tx.Model(&models.ProfitSharingPeriod{}).Where("id = ?", existing.ID).Updates(map[string]interface{}{
-		"basis_amount":   result.Basis,
-		"total_cogs":     result.Cogs,
-		"total_expenses": result.Expenses,
-		"net_profit":     result.NetProfit,
-		"ratio":          ratio,
-		"keeper_amount":  result.KeeperAmount,
-		"owner_amount":   result.OwnerAmount,
-		"status":         "draft",
-		"per_product":    result.PerProductJSON,
-		"basis_type":     existing.BasisType,
-		"owner_pct":      ownerPct,
-		"pool_pct":       100 - ownerPct,
+		"basis_amount":       result.Basis,
+		"total_cogs":         result.Cogs,
+		"total_expenses":     result.Expenses,
+		"net_profit":         result.NetProfit,
+		"ratio":              ratio,
+		"keeper_amount":      result.KeeperAmount,
+		"owner_amount":       result.OwnerAmount,
+		"status":             "draft",
+		"per_product":        result.PerProductJSON,
+		"basis_type":         existing.BasisType,
+		"owner_pct":          ownerPct,
+		"pool_pct":           100 - ownerPct,
 		"rounding_remainder": result.SisaKas,
 		"shifts_breakdown":   marshalShiftBreakdown(shiftBreakdown),
 	}).Error; err != nil {
@@ -1626,6 +1628,106 @@ func (uc *ProfitSharingUsecase) SetLeave(periodID uint, personID uint, isOnLeave
 	}
 
 	return uc.profitSharingPersonRepo.UpdateLeaveStatus(personID, isOnLeave, leaveDays, leaveDates, reduction)
+}
+
+// SyncAttendanceResult merangkum hasil sinkronisasi kehadiran dari modul
+// Jadwal & Shift ke data Bagi Hasil.
+type SyncAttendanceResult struct {
+	Updated int      `json:"updated"`
+	Skipped int      `json:"skipped"`
+	People  []string `json:"people"`
+	Message string   `json:"message"`
+}
+
+// SyncAttendanceFromOps menarik data kehadiran aktual (status hadir /
+// hadir_luar_jadwal) dari modul Jadwal & Shift untuk periode draft, lalu
+// menulisnya ke Attendance JSON milik orang yang namanya cocok.
+// Modul Jadwal tetap tidak menulis langsung ke Bagi Hasil; sinkronisasi ini
+// eksplisit dipicu owner agar pemisahan modul tetap terjaga.
+func (uc *ProfitSharingUsecase) SyncAttendanceFromOps(periodID, outletID uint) (*SyncAttendanceResult, error) {
+	period, err := uc.periodRepo.FindByID(periodID)
+	if err != nil {
+		return nil, domainErrors.NewNotFoundError("periode")
+	}
+	if outletID > 0 && period.OutletID != outletID {
+		return nil, domainErrors.NewNotFoundError("periode")
+	}
+	if period.Status != "draft" {
+		return nil, domainErrors.NewInvalidInputError("hanya periode draft yang bisa disinkronkan kehadirannya")
+	}
+
+	people, err := uc.profitSharingPersonRepo.GetByPeriodID(periodID)
+	if err != nil {
+		return nil, err
+	}
+
+	start := period.PeriodStart.Format("2006-01-02")
+	end := period.PeriodEnd.Format("2006-01-02")
+	attendances, err := uc.attendanceRepo.FindByOutletRange(period.OutletID, start, end)
+	if err != nil {
+		return nil, err
+	}
+
+	// Map nama barista (case-insensitive) -> tanggal -> shift config IDs.
+	byName := make(map[string]map[string][]uint)
+	for _, a := range attendances {
+		if a.Status != "hadir" && a.Status != "hadir_luar_jadwal" {
+			continue
+		}
+		if a.ShiftConfigID == 0 {
+			continue
+		}
+		name := strings.ToLower(strings.TrimSpace(a.BaristaName))
+		if name == "" {
+			continue
+		}
+		if byName[name] == nil {
+			byName[name] = make(map[string][]uint)
+		}
+		date := a.Tanggal
+		if date == "" {
+			continue
+		}
+		// Hindari duplikasi shift yang sama pada tanggal yang sama.
+		found := false
+		for _, sid := range byName[name][date] {
+			if sid == a.ShiftConfigID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			byName[name][date] = append(byName[name][date], a.ShiftConfigID)
+		}
+	}
+
+	result := &SyncAttendanceResult{People: []string{}}
+	for _, person := range people {
+		if person.Role == "owner" {
+			continue
+		}
+		att := byName[strings.ToLower(strings.TrimSpace(person.Name))]
+		if len(att) == 0 {
+			result.Skipped++
+			continue
+		}
+		attJSON, err := json.Marshal(att)
+		if err != nil {
+			return nil, err
+		}
+		if err := uc.SetAttendance(periodID, person.ID, string(attJSON)); err != nil {
+			return nil, err
+		}
+		result.Updated++
+		result.People = append(result.People, person.Name)
+	}
+
+	if result.Updated == 0 {
+		result.Message = "Tidak ada kehadiran yang cocok. Pastikan nama barista di Bagi Hasil sama dengan nama di Jadwal & Shift."
+	} else {
+		result.Message = fmt.Sprintf("Kehadiran %d barista berhasil disinkronkan dari Jadwal & Shift.", result.Updated)
+	}
+	return result, nil
 }
 
 // SetAttendance updates a barista's per-date per-shift attendance.

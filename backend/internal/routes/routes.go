@@ -74,11 +74,11 @@ func SetupRoutes(r *gin.Engine, h *Handlers, db *gorm.DB) {
 		api.POST("/public/orders", middleware.RequestBodySizeLimiter(64*1024), middleware.SelfOrderRateLimiter(), h.PublicOrder.CreatePublicOrder)
 		api.GET("/public/orders/track/:token", h.PublicOrder.GetPublicOrderStatus)
 
-	// Protected Routes
-	protected := api.Group("/")
-	protected.Use(middleware.APIRateLimiter())
-	protected.Use(middleware.AuthMiddleware(db))
-	{
+		// Protected Routes
+		protected := api.Group("/")
+		protected.Use(middleware.APIRateLimiter())
+		protected.Use(middleware.AuthMiddleware(db))
+		{
 			// Auth
 			protected.PUT("/auth/profile", h.Auth.UpdateProfile)
 			protected.POST("/auth/change-password", h.Auth.ChangePassword)
@@ -252,6 +252,7 @@ func SetupRoutes(r *gin.Engine, h *Handlers, db *gorm.DB) {
 			protected.DELETE("/profit-sharing/:id/people/:personId", middleware.RoleMiddleware("owner"), h.ProfitSharing.RemovePerson)
 			protected.PUT("/profit-sharing/:id/leave", middleware.RoleMiddleware("owner"), h.ProfitSharing.SetLeave)
 			protected.PUT("/profit-sharing/:id/attendance", middleware.RoleMiddleware("owner"), h.ProfitSharing.SetAttendance)
+			protected.POST("/profit-sharing/:id/sync-attendance", middleware.RoleMiddleware("owner"), h.ProfitSharing.SyncAttendance)
 
 			// Jadwal barista — Owner & Manajer (C1)
 			protected.GET("/schedules", middleware.RoleMiddleware("owner", "manager"), h.Schedule.GetByDate)

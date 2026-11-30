@@ -391,6 +391,9 @@ type AttendanceRepository interface {
 	FindByIDForUpdate(id uint, tx *gorm.DB) (*entity.Attendance, error)
 	FindByShiftInstance(shiftInstanceID uint, outletID uint) ([]entity.Attendance, error)
 	FindPending(outletID uint) ([]entity.Attendance, error)
+	// FindByOutletRange mengambil kehadiran per outlet dalam rentang tanggal
+	// (join shift instance) untuk sinkronisasi ke Bagi Hasil.
+	FindByOutletRange(outletID uint, start, end string) ([]entity.Attendance, error)
 	CountPending(outletID uint) (int64, error)
 }
 
