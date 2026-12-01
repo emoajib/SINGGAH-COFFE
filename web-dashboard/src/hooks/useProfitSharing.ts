@@ -21,6 +21,13 @@ export function useProfitSharing() {
     }) => ProfitSharingService.preview(start, end, ratio, basisType, ownerPct, people),
   })
 
+  // Pratinjau manajer: dihitung tanpa menyimpan draft.
+  const previewReadOnlyMutation = useMutation({
+    mutationFn: ({ start, end, ratio, basisType, ownerPct, people }: {
+      start: string; end: string; ratio: number; basisType?: string; ownerPct?: number; people?: ProfitSharingPerson[]
+    }) => ProfitSharingService.previewReadOnly(start, end, ratio, basisType, ownerPct, people),
+  })
+
   const finalizeMutation = useMutation({
     mutationFn: ({ id, ratio }: { id: number; ratio: number }) =>
       ProfitSharingService.finalize(id, ratio),
@@ -83,6 +90,7 @@ export function useProfitSharing() {
     isLoading: periodsQuery.isLoading,
     refetch: periodsQuery.refetch,
     previewMutation,
+    previewReadOnlyMutation,
     saveDraftMutation,
     finalizeMutation,
     markPaidMutation,

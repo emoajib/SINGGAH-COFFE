@@ -83,7 +83,22 @@ func (h *ProfitSharingHandler) PreviewReadOnly(c *gin.Context) {
 		return
 	}
 
-	preview, err := h.usecase.PreviewReadOnly(start, end, outletID, ratio, basisType, ownerPct, nil)
+	// people opsional: dipakai agar simulasi manajer menampilkan rincian per
+	// orang (porsi, kehadiran, kasbon) yang sama dengan form. Tidak dipersist.
+	var people []entity.ProfitSharingPerson
+	if peopleJSON := c.Query("people"); peopleJSON != "" {
+		var reqPeople []profitSharingPersonRequest
+		if err := json.Unmarshal([]byte(peopleJSON), &reqPeople); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "format people tidak valid"})
+			return
+		}
+		people = make([]entity.ProfitSharingPerson, len(reqPeople))
+		for i, p := range reqPeople {
+			people[i] = p.toEntity()
+		}
+	}
+
+	preview, err := h.usecase.PreviewReadOnly(start, end, outletID, ratio, basisType, ownerPct, people)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return

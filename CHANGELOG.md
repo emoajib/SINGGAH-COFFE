@@ -4,6 +4,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 ### Added
+- Simulasi **Hitung Preview (Lihat Saja)** untuk manajer: memakai `GET /profit-sharing/preview-readonly` yang tidak menyimpan/menimpa draft, dengan rincian per orang, potongan kasbon, dan cetak bukti.
 - Sinkronisasi kehadiran barista dari modul Jadwal & Shift ke Bagi Hasil (`POST /profit-sharing/:id/sync-attendance`) + tombol **Sinkron Kehadiran** di detail periode draft.
 - `docs/BUG_REGISTRY.md` — registry tunggal bug/temuan.
 - `docs/POSTMORTEM_TEMPLATE.md` — template postmortem insiden.

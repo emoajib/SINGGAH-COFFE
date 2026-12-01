@@ -16,6 +16,16 @@ export const ProfitSharingService = {
     return response.data
   },
 
+  // Pratinjau read-only untuk manajer: tidak membuat/menimpa draft.
+  previewReadOnly: async (start: string, end: string, ratio: number, basisType: string = 'net', ownerPct: number = 60, people?: ProfitSharingPerson[]): Promise<ProfitSharingPreview> => {
+    const params: Record<string, string | number> = { start, end, ratio, basis_type: basisType, owner_pct: ownerPct }
+    if (people && people.length > 0) {
+      params.people = JSON.stringify(people)
+    }
+    const response = await api.get<ProfitSharingPreview>('/profit-sharing/preview-readonly', { params })
+    return response.data
+  },
+
   saveDraft: async (start: string, end: string, ratio: number, basisType: string = 'net', ownerPct: number = 60, people?: ProfitSharingPerson[]): Promise<ProfitSharingPeriod> => {
     const response = await api.post<ProfitSharingPeriod>('/profit-sharing/draft', {
       start,
