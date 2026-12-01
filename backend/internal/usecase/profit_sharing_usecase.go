@@ -1531,7 +1531,18 @@ func (uc *ProfitSharingUsecase) GetAll(outletID ...uint) ([]entity.ProfitSharing
 }
 
 // GetPeople returns the list of people for a given period.
-func (uc *ProfitSharingUsecase) GetPeople(periodID uint) ([]entity.ProfitSharingPerson, error) {
+func (uc *ProfitSharingUsecase) GetPeople(periodID uint, outletID ...uint) ([]entity.ProfitSharingPerson, error) {
+	// Scope outlet: manajer hanya boleh membaca periode outlet miliknya.
+	// Owner global (outletID = 0) tetap bisa membaca semua periode.
+	if len(outletID) > 0 && outletID[0] > 0 {
+		period, err := uc.periodRepo.FindByID(periodID)
+		if err != nil {
+			return nil, domainErrors.NewNotFoundError("periode")
+		}
+		if period.OutletID != outletID[0] {
+			return nil, domainErrors.NewNotFoundError("periode")
+		}
+	}
 	return uc.profitSharingPersonRepo.GetByPeriodID(periodID)
 }
 

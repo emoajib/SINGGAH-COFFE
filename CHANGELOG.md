@@ -10,6 +10,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `CHANGELOG.md` — changelog terpusat.
 
 ### Changed
+- Manajer kini bisa membuka **Bagi Hasil & Kasbon Barista** dalam mode lihat saja: melihat laba, jatah owner/barista, potongan kasbon, menandai baris "Jatah Anda", dan mencetak bukti. Semua aksi hitung/simpan/proses/sinkron tetap khusus owner (API memblokir). Manajer tetap boleh mencatat kasbon.
+- `GET /profit-sharing` dan `GET /profit-sharing/:id/people` dibuka untuk manajer dengan scoping outlet (manajer tidak bisa membaca periode outlet lain).
 - Default seed pajak & service charge menjadi `0` (Singgah Coffee tidak menerapkan keduanya).
 - Vite `manualChunks` memisahkan vendor xlsx/charts/react agar chunk utama lebih kecil.
 - Sinkronisasi versi Go (1.25) dan referensi usang di `AGENT.md`, `PROJECT_STATUS.md`, `known-issues.md`, `DEPLOY.md`.

@@ -69,6 +69,7 @@ Last synced commit: (isi manual per rilis)
 | BUG-003 | Rendah | Seed default pajak 10% & service 5% padahal Singgah Coffee tidak menerapkan pajak/service | `backend/internal/database/database.go:186-187` | `4c4fba0` | verifikasi seed DB baru | go test/manual | Fixed |
 | BUG-004 | Sedang | Dashboard summary mengabaikan `end` untuk total sales/COGS/expense (hanya `since`) | `backend/internal/usecase/report_usecase.go:GetDashboardSummary` | `4c4fba0` | `TestReportUsecase_DashboardCache_IsolatedPerOutletAndPeriod` | go test | Fixed |
 | BUG-005 | Sedang | Kehadiran barista di Jadwal & Shift tidak tersinkron ke Attendance JSON Bagi Hasil (manual input ulang) | `backend/internal/usecase/profit_sharing_usecase.go` (belum ada bridge) | `ffe4353` | `TestSyncAttendanceFromOps` | go test | Fixed |
+| BUG-006 | Sedang | Manajer tidak bisa melihat angka Bagi Hasil & Kasbon (padahal perlu tahu jatahnya); sebaliknya endpoint orang periode belum di-scope outlet | `backend/internal/routes/routes.go` (GET profit-sharing owner-only), `profit_sharing_usecase.go:GetPeople` | (commit ini) | `TestGetPeople_OutletScope` | go test + role gate UI | Fixed |
 
 ---
 

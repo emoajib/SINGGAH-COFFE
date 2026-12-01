@@ -72,9 +72,10 @@ function AppContent() {
     }
 
     // Tab eksklusif owner saja
-    const ownerOnlyTabs = ["reports", "bep", "kebutuhan-stok", "integration", "backup", "profit-sharing", "psak-coa", "psak-journal", "psak-reports", "outlets"]
+    const ownerOnlyTabs = ["reports", "bep", "kebutuhan-stok", "integration", "backup", "psak-coa", "psak-journal", "psak-reports", "outlets"]
     // Tab yang boleh diakses manager & owner (bukan cashier)
-    const managerOnlyTabs: string[] = ["loyalty-feedback", "jadwal-shift", "stok-opname"]
+    // profit-sharing: manajer hanya boleh melihat (read-only), mutasi tetap owner.
+    const managerOnlyTabs: string[] = ["loyalty-feedback", "jadwal-shift", "stok-opname", "profit-sharing"]
 
     if (!isAuthenticated) {
         return <Login />

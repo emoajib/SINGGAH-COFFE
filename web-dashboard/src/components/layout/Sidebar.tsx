@@ -56,7 +56,7 @@ export default function Sidebar({ activeTab, setActiveTab, sidebarOpen, setSideb
         { id: "reports", label: "Laporan", icon: BarChart3, roles: ["owner"] },
         { id: "cash-registers", label: "Kas", icon: Banknote, roles: ["owner", "manager", "cashier"] },
         { id: "cash-book", label: "Buku Kas", icon: BookOpen, roles: ["owner", "manager", "cashier"] },
-{ id: "profit-sharing", label: "Bagi Hasil", icon: Users, roles: ["owner"] },
+{ id: "profit-sharing", label: "Bagi Hasil", icon: Users, roles: ["owner", "manager"] },
         { id: "jadwal-shift", label: "Jadwal & Shift", icon: CalendarDays, roles: ["owner", "manager"] },
 { id: "psak-coa", label: "Buku Besar (CoA)", icon: Landmark, roles: ["owner"] },
 { id: "psak-journal", label: "Jurnal Umum", icon: FileText, roles: ["owner"] },

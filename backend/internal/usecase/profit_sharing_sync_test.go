@@ -78,3 +78,36 @@ func TestSyncAttendanceFromOps(t *testing.T) {
 	// 30 hari periode, 1 hari hadir -> 29 hari libur.
 	assert.Equal(t, 29, saved.LeaveDays)
 }
+
+// TestGetPeople_OutletScope memastikan manajer hanya dapat membaca orang pada
+// periode milik outletnya (K4 read-only manajer), sedangkan owner global
+// (tanpa outlet scope) tetap dapat membaca semua periode.
+func TestGetPeople_OutletScope(t *testing.T) {
+	db := setupProfitSharingSyncDB(t)
+	uc := NewProfitSharingUsecase(db)
+
+	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	periodA := &models.ProfitSharingPeriod{OutletID: 1, PeriodStart: now, PeriodEnd: now.AddDate(0, 0, 29), Status: "draft", BasisType: "net", OwnerPct: 60, PoolPct: 40}
+	periodB := &models.ProfitSharingPeriod{OutletID: 2, PeriodStart: now, PeriodEnd: now.AddDate(0, 0, 29), Status: "draft", BasisType: "net", OwnerPct: 60, PoolPct: 40}
+	assert.NoError(t, db.Create(periodA).Error)
+	assert.NoError(t, db.Create(periodB).Error)
+
+	assert.NoError(t, db.Create(&models.ProfitSharingPerson{PeriodID: periodA.ID, Name: "ADIL", Role: "barista", SharePct: 20}).Error)
+	assert.NoError(t, db.Create(&models.ProfitSharingPerson{PeriodID: periodB.ID, Name: "RIO", Role: "barista", SharePct: 20}).Error)
+
+	// Outlet sendiri: boleh.
+	people, err := uc.GetPeople(periodA.ID, 1)
+	assert.NoError(t, err)
+	assert.Len(t, people, 1)
+	assert.Equal(t, "ADIL", people[0].Name)
+
+	// Outlet lain: ditolak (not found) agar data antar-outlet tidak bocor.
+	_, err = uc.GetPeople(periodB.ID, 1)
+	assert.Error(t, err)
+
+	// Tanpa scope (owner global): boleh.
+	people, err = uc.GetPeople(periodB.ID)
+	assert.NoError(t, err)
+	assert.Len(t, people, 1)
+	assert.Equal(t, "RIO", people[0].Name)
+}

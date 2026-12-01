@@ -10,6 +10,8 @@ import {
   Wallet, Check, Save, Users, Edit, UserCheck, UserX, Phone, CreditCard
 } from "lucide-react"
 import { useProfitSharing } from "../hooks/useProfitSharing"
+import { useSelector } from "react-redux"
+import type { RootState } from "../store"
 import { useCashbons, useCreateCashbon, useDeleteCashbon } from "../hooks/useCashbon"
 import { useBaristas, useCreateBarista, useUpdateBarista, useDeleteBarista } from "../hooks/useBarista"
 import { ProfitSharingService } from "../services/profitSharingService"
@@ -176,6 +178,13 @@ const resolveSharingBasis = (c: {
 
 export default function ProfitSharing() {
   const { toast } = useToast()
+  // Peran diambil dari sesi: manajer hanya boleh MELIHAT (read-only).
+  // Semua aksi mutasi (draft, finalize, recalculate, sync, ubah kehadiran,
+  // tambah/hapus orang) khusus owner dan juga diblokir di backend.
+  const authUser = useSelector((state: RootState) => state.auth.user)
+  const userRole = (authUser?.role || "").toLowerCase().trim()
+  const readOnly = userRole === "manager"
+  const userName = (authUser?.name || "").toLowerCase().trim()
   const {
     periods, isLoading,
     previewMutation, saveDraftMutation, finalizeMutation, markPaidMutation, recalculateMutation, deleteMutation,
@@ -1195,6 +1204,19 @@ export default function ProfitSharing() {
       </div>
 
       {/* ================= TAB 1: BAGI HASIL ================= */}
+      {readOnly && (
+        <div className="bg-sky-50 border border-sky-200 rounded-xl p-4 flex items-start gap-3">
+          <Info className="w-5 h-5 text-sky-600 shrink-0 mt-0.5" />
+          <div>
+            <h4 className="text-sm font-bold text-sky-950">Mode lihat saja (Manajer)</h4>
+            <p className="text-xs text-sky-800/90 mt-0.5">
+              Anda dapat melihat laba, jatah owner, jatah barista, potongan kasbon, dan mencetak bukti.
+              Menghitung draft, memproses bagi hasil, dan mengubah kehadiran hanya bisa dilakukan owner.
+            </p>
+          </div>
+        </div>
+      )}
+
       {activeTab === 'profit_sharing' && (
         <div className="space-y-6">
           {/* Quick Notice if there are pending cashbons */}
@@ -1220,18 +1242,21 @@ export default function ProfitSharing() {
                 >
                   Kelola Kasbon
                 </Button>
-                <Button
-                  size="sm"
-                  onClick={() => setShowCashbonModal(true)}
-                  className="bg-amber-600 hover:bg-amber-700 text-white text-xs gap-1"
-                >
-                  <PlusCircle className="w-3.5 h-3.5" /> + Kasbon
-                </Button>
+                {!readOnly && (
+                  <Button
+                    size="sm"
+                    onClick={() => setShowCashbonModal(true)}
+                    className="bg-amber-600 hover:bg-amber-700 text-white text-xs gap-1"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" /> + Kasbon
+                  </Button>
+                )}
               </div>
             </div>
           )}
 
-          {/* Preview Form */}
+          {/* Preview Form — khusus owner (manajer hanya melihat daftar & detail) */}
+          {!readOnly && (
           <Card>
             <CardHeader className="pb-3 border-b">
               <CardTitle className="text-base font-bold flex items-center justify-between">
@@ -1653,6 +1678,7 @@ export default function ProfitSharing() {
               </div>
             </CardContent>
           </Card>
+          )}
 
           {/* Periods Table */}
           <Card>
@@ -1715,6 +1741,7 @@ export default function ProfitSharing() {
                                 <FileText className="w-4 h-4 text-slate-600" />
                               </Button>
 
+                              {!readOnly && (<>
                               {p.status === "draft" && (
                                 <>
                                   <Button
@@ -1806,6 +1833,7 @@ export default function ProfitSharing() {
                                   </Button>
                                 </>
                               )}
+                              </>)}
                             </div>
                           </td>
                         </tr>
@@ -2221,7 +2249,7 @@ export default function ProfitSharing() {
                   <p className="text-xs text-slate-500 mt-0.5">Sistem Bagi Hasil Transparan Singgah Coffee & Rekap Kasbon Barista</p>
                 </div>
                 <div className="flex items-center gap-2">
-                  {isDraft && (
+                  {!readOnly && isDraft && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -2234,7 +2262,7 @@ export default function ProfitSharing() {
                       Sinkronkan Data
                     </Button>
                   )}
-                  {isDraft && (
+                  {!readOnly && isDraft && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -2357,15 +2385,21 @@ export default function ProfitSharing() {
                             const normalShare = isOwner
                               ? (person.amount - totalBaristaLeaveReductions - totalBaristaCashbonReductions)
                               : (person.gross_amount ?? (person.amount + leaveRed + cashbonRed))
+                            const isMyShare = readOnly && !isOwner && userName !== "" && person.name.trim().toLowerCase() === userName
 
                             return (
-                              <tr key={i} className={`border-b ${isOwner ? 'bg-blue-50/40 font-semibold' : ''}`}>
+                              <tr key={i} className={`border-b ${isOwner ? 'bg-blue-50/40 font-semibold' : isMyShare ? 'bg-emerald-50/70' : ''}`}>
                                 <td className="py-2.5 px-3">
                                   <div className="flex items-center gap-1.5">
                                     <span className="font-bold text-slate-900">{person.name}</span>
                                     <span className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${isOwner ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>
                                       {isOwner ? 'Owner' : 'Barista'}
                                     </span>
+                                    {isMyShare && (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded font-bold bg-emerald-600 text-white">
+                                        Jatah Anda
+                                      </span>
+                                    )}
                                   </div>
                                   {isOwner && totalBaristaCashbonReductions > 0 && (
                                     <span className="text-[10px] text-emerald-600 block mt-0.5">
@@ -2495,7 +2529,7 @@ export default function ProfitSharing() {
                     <Printer className="w-4 h-4" /> Cetak Bukti Bagi Hasil & Kasbon (TTD)
                   </Button>
                   <div className="flex gap-2">
-                    {isDraft && (
+                    {!readOnly && isDraft && (
                       <>
                         <Button
                           size="sm"
@@ -2839,6 +2873,7 @@ export default function ProfitSharing() {
                   </Button>
 
                   <div className="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
+                    {!readOnly && (<>
                     <Button
                       variant="outline"
                       size="sm"
@@ -2872,6 +2907,7 @@ export default function ProfitSharing() {
                       {finalizeMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <CheckCircle className="w-4 h-4 mr-1" />}
                       Proses Bagi Hasil
                     </Button>
+                    </>)}
                   </div>
                 </div>
               </div>
