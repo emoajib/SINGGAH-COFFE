@@ -1211,6 +1211,7 @@ export default function ProfitSharing() {
             <h4 className="text-sm font-bold text-sky-950">Mode lihat saja (Manajer)</h4>
             <p className="text-xs text-sky-800/90 mt-0.5">
               Anda dapat melihat laba, jatah owner, jatah barista, potongan kasbon, dan mencetak bukti.
+              Anda juga tetap bisa <strong>mencatat kasbon barista</strong> dan memantau data barista.
               Menghitung draft, memproses bagi hasil, dan mengubah kehadiran hanya bisa dilakukan owner.
             </p>
           </div>
@@ -1242,16 +1243,15 @@ export default function ProfitSharing() {
                 >
                   Kelola Kasbon
                 </Button>
-                {!readOnly && (
-                  <Button
-                    size="sm"
-                    onClick={() => setShowCashbonModal(true)}
-                    className="bg-amber-600 hover:bg-amber-700 text-white text-xs gap-1"
-                  >
-                    <PlusCircle className="w-3.5 h-3.5" /> + Kasbon
-                  </Button>
-                )}
-              </div>
+                {/* Manajer tetap boleh mencatat kasbon: membantu saat barista butuh kasbon
+                    tanpa memberi akses klik "Proses Bagi Hasil". */}
+                <Button
+                  size="sm"
+                  onClick={() => setShowCashbonModal(true)}
+                  className="bg-amber-600 hover:bg-amber-700 text-white text-xs gap-1"
+                >
+                  <PlusCircle className="w-3.5 h-3.5" /> + Kasbon
+                </Button>              </div>
             </div>
           )}
 
@@ -1882,7 +1882,7 @@ export default function ProfitSharing() {
 
             <div className="bg-gradient-to-br from-indigo-900 to-slate-900 p-5 rounded-2xl shadow-sm text-white flex flex-col justify-between">
               <div>
-                <span className="text-xs font-bold text-indigo-200 uppercase tracking-wider">Aksi Owner</span>
+                <span className="text-xs font-bold text-indigo-200 uppercase tracking-wider">Catat Kasbon Barista</span>
                 <p className="text-sm text-slate-200 mt-1">Catat kasbon baru dengan metode Kas Laci (Tunai) atau Transfer</p>
               </div>
               <div className="mt-4">
