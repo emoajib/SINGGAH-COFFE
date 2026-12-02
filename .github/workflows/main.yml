@@ -62,6 +62,19 @@ jobs:
           if [ "$BAD" -ne 0 ]; then exit 1; fi
           echo "OK: all commit messages conventional"
 
+  bug-registry-validation:
+    name: Bug Registry Validation
+    runs-on: ubuntu-latest
+    needs: [commit-lint]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate BUG_REGISTRY.md references
+        run: |
+          chmod +x scripts/validation/validate-bug-registry.sh
+          ./scripts/validation/validate-bug-registry.sh
+
   shared-hosting-constraints:
     name: Shared Hosting Constraint Guard
     runs-on: ubuntu-latest
@@ -211,7 +224,7 @@ jobs:
   publish-deploy-package:
     name: Build & Publish deploy.tar.gz
     runs-on: ubuntu-latest
-    needs: [commit-lint, shared-hosting-constraints, backend-check, web-dashboard-check]
+    needs: [commit-lint, shared-hosting-constraints, backend-check, web-dashboard-check, bug-registry-validation]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write

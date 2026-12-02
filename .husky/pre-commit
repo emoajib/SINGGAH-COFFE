@@ -1,0 +1,26 @@
+#!/bin/bash
+# =============================================================================
+# Pre-commit hook — Singgah Coffee POS
+# Memastikan setiap fix bug tercatat di docs/BUG_REGISTRY.md
+# =============================================================================
+set -euo pipefail
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+NC='\033[0m'
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+VALIDATE_SCRIPT="$REPO_DIR/scripts/validation/validate-bug-registry.sh"
+
+echo "🔍 [pre-commit] Memvalidasi commit..."
+
+# Jalankan validasi bug registry
+if [ -f "$VALIDATE_SCRIPT" ]; then
+    bash "$VALIDATE_SCRIPT" || exit 1
+else
+    echo "${RED}❌ Validasi script tidak ditemukan: $VALIDATE_SCRIPT${NC}"
+    exit 1
+fi
+
+echo "${GREEN}✅ Pre-commit lolos${NC}"
