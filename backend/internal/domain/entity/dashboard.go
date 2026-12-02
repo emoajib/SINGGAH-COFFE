@@ -5,9 +5,10 @@ type DashboardSummary struct {
 	ActiveOrders      int64                `json:"active_orders"`
 	LowStockCount     int64                `json:"low_stock_count"`
 	TransactionsToday int64                `json:"transactions_today"`
-	TotalCogs         float64              `json:"total_cogs"`
-	TotalExpenses     float64              `json:"total_expenses"`
-	NetProfit         float64              `json:"net_profit"`
+	TotalCogs          float64              `json:"total_cogs"`
+	TotalExpenses      float64              `json:"total_expenses"`
+	InventoryPurchases float64              `json:"inventory_purchases"`
+	NetProfit          float64              `json:"net_profit"`
 	// Vetted by AI - Manual Review Required by Senior Engineer/Manager
 	SalesTrend        []TrendPoint         `json:"sales_trend"`
 	WeeklyTrend       []TrendPoint         `json:"weekly_trend"`

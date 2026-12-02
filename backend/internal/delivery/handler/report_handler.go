@@ -34,6 +34,7 @@ func (h *ReportHandler) GetDashboardSummary(c *gin.Context) {
 	if c.GetString("user_role") == "cashier" {
 		summary.TotalCogs = 0
 		summary.TotalExpenses = 0
+		summary.InventoryPurchases = 0
 		summary.NetProfit = 0
 	}
 

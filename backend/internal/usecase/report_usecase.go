@@ -137,9 +137,11 @@ func (uc *ReportUsecase) GetDashboardSummary(start, end string, outletID ...uint
 	if err != nil {
 		log.Printf("[WARN] dashboard: failed to fetch COGS: %v", err)
 	}
-	totalExpenses, err := uc.expenseRepo.GetTotalRange(start, end, outletID...)
-	if err != nil {
-		log.Printf("[WARN] dashboard: failed to fetch total expenses: %v", err)
+	var totalExpenses, inventoryPurchases float64
+	if expenseBreakdown, err := uc.expenseRepo.GetBreakdownRange(start, end, outletID...); err != nil {
+		log.Printf("[WARN] dashboard: failed to fetch expenses: %v", err)
+	} else {
+		_, totalExpenses, inventoryPurchases = summarizeExpenses(expenseBreakdown)
 	}
 
 	hourlyTrend, _ := uc.orderRepo.GetSumByStatusSince("Completed", since, end, "%H:00", outletID...)
@@ -180,9 +182,10 @@ func (uc *ReportUsecase) GetDashboardSummary(start, end string, outletID ...uint
 		ActiveOrders:      activeOrders,
 		LowStockCount:     lowStockCount,
 		TransactionsToday: transactionsToday,
-		TotalCogs:         totalCogs,
-		TotalExpenses:     totalExpenses,
-		NetProfit:         netProfit,
+		TotalCogs:          totalCogs,
+		TotalExpenses:      totalExpenses,
+		InventoryPurchases: inventoryPurchases,
+		NetProfit:          netProfit,
 		SalesTrend:        hourlyTrend,
 		WeeklyTrend:       weeklyTrend,
 		MonthlyTrend:      monthlyTrend,
@@ -209,6 +212,36 @@ func (uc *ReportUsecase) GetDashboardSummary(start, end string, outletID ...uint
 		timestamp: time.Now(),
 	}
 	return summary, nil
+}
+
+// summarizeExpenses consolidates raw expense breakdown rows, separating "Bahan Baku (HPP)"
+// inventory purchases from operating expenses so Dashboard and P&L use identical logic.
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func summarizeExpenses(expenses []entity.ExpenseDetail) ([]entity.ExpenseDetail, float64, float64) {
+	consolidated := make(map[string]float64)
+	var catOrder []string
+	var totalExpenses float64
+	var inventoryPurchases float64
+	for _, e := range expenses {
+		cat := NormalizeCategory(e.Category)
+		if cat == "Bahan Baku (HPP)" {
+			inventoryPurchases += e.Amount
+			continue
+		}
+		if _, exists := consolidated[cat]; !exists {
+			catOrder = append(catOrder, cat)
+		}
+		consolidated[cat] += e.Amount
+		totalExpenses += e.Amount
+	}
+	merged := make([]entity.ExpenseDetail, 0, len(catOrder))
+	for _, cat := range catOrder {
+		merged = append(merged, entity.ExpenseDetail{
+			Category: cat,
+			Amount:   consolidated[cat],
+		})
+	}
+	return merged, totalExpenses, inventoryPurchases
 }
 
 func (uc *ReportUsecase) GetSalesSummary(outletID ...uint) *entity.SalesSummaryResponse {
@@ -258,29 +291,7 @@ func (uc *ReportUsecase) GetProfitLossReport(start, end string, outletID ...uint
 	// Pembelian Bahan Baku (HPP) dikecualikan dari beban P&L karena HPP sudah
 	// dihitung via COGS resep terjual (sistem perpetual); pembelian menambah
 	// persediaan, bukan beban. Konsisten dengan BEP & profit sharing.
-	consolidatedExpenses := make(map[string]float64)
-	var expenseCatOrder []string
-	var totalExpenses float64
-	var inventoryPurchases float64
-	for _, e := range expenses {
-		cat := NormalizeCategory(e.Category)
-		if cat == "Bahan Baku (HPP)" {
-			inventoryPurchases += e.Amount
-			continue
-		}
-		if _, exists := consolidatedExpenses[cat]; !exists {
-			expenseCatOrder = append(expenseCatOrder, cat)
-		}
-		consolidatedExpenses[cat] += e.Amount
-		totalExpenses += e.Amount
-	}
-	var mergedExpenses []entity.ExpenseDetail
-	for _, cat := range expenseCatOrder {
-		mergedExpenses = append(mergedExpenses, entity.ExpenseDetail{
-			Category: cat,
-			Amount:   consolidatedExpenses[cat],
-		})
-	}
+	mergedExpenses, totalExpenses, inventoryPurchases := summarizeExpenses(expenses)
 
 	paymentBreakdown, err := uc.orderRepo.GetSalesByPaymentMethod(start, end, outletID...)
 	if err != nil {

@@ -248,3 +248,56 @@ func TestReportUsecase_GetProfitLossReport_ExcludesInvestorCashBook(t *testing.T
 	// Pastikan CashBookExpense hanya 10.000 (bukan 1.010.000!)
 	assert.Equal(t, 10000.0, report.CashBookExpense)
 }
+
+// TestReportUsecase_GetDashboardSummary_ExcludesBahanBakuFromExpenses verifies BUG-007:
+// Bahan Baku (HPP) dicatat di InventoryPurchases, tidak dihitung ganda di TotalExpenses
+// maupun NetProfit Dashboard Summary, sehingga selaras dengan Laporan Laba Rugi.
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func TestReportUsecase_GetDashboardSummary_ExcludesBahanBakuFromExpenses(t *testing.T) {
+	dashboardMu.Lock()
+	dashboardCache = nil
+	dashboardMu.Unlock()
+
+	db := setupReportTestDB()
+	defer func() { sqlDB, _ := db.DB(); sqlDB.Close() }()
+	uc := createReportUsecase(db)
+
+	now := time.Now()
+	order := &models.Order{
+		OutletID:      1,
+		OrderNumber:   "ORD-HPP-001",
+		TotalAmount:   100000,
+		PaymentMethod: "Cash",
+		PaymentStatus: "Paid",
+		Status:        "Completed",
+		OrderTime:     now,
+	}
+	assert.NoError(t, db.Create(order).Error)
+	assert.NoError(t, db.Create(&models.OrderItem{
+		OrderID: order.ID, ProductID: 1, Quantity: 2, Price: 50000, Cost: 15000,
+	}).Error)
+
+	// 1. Pembelian Bahan Baku (HPP) Rp 80.000 -> bukan biaya operasional
+	assert.NoError(t, db.Create(&models.Expense{
+		OutletID: 1, Title: "Beli Biji Kopi", Amount: 80000, Category: "Bahan Baku (HPP)", CostType: "variable", Date: now,
+	}).Error)
+	// 2. Pengeluaran operasional Listrik Rp 20.000 -> masuk TotalExpenses
+	assert.NoError(t, db.Create(&models.Expense{
+		OutletID: 1, Title: "Listrik", Amount: 20000, Category: "Utilities", CostType: "fixed", Date: now,
+	}).Error)
+
+	start := now.Format("2006-01-02")
+	summary, err := uc.GetDashboardSummary(start, start, 1)
+	assert.NoError(t, err)
+	assert.Equal(t, 100000.0, summary.TotalSales)
+	assert.Equal(t, 30000.0, summary.TotalCogs)
+	assert.Equal(t, 20000.0, summary.TotalExpenses)
+	assert.Equal(t, 80000.0, summary.InventoryPurchases)
+	assert.Equal(t, 50000.0, summary.NetProfit)
+
+	pl, err := uc.GetProfitLossReport(start, start, 1)
+	assert.NoError(t, err)
+	assert.Equal(t, pl.TotalExpenses, summary.TotalExpenses)
+	assert.Equal(t, pl.InventoryPurchases, summary.InventoryPurchases)
+	assert.Equal(t, pl.NetProfit, summary.NetProfit)
+}

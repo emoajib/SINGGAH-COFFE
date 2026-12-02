@@ -177,7 +177,7 @@ const Reports: React.FC = () => {
             icon: Wallet,
             color: 'bg-red-600',
             gradient: 'bg-red-600',
-            desc: 'Biaya operasional'
+            desc: `Operasional • Belanja bahan: Rp ${formatNumber(summary?.inventory_purchases || 0)}`
         },
         {
             title: 'Laba Bersih Harian',

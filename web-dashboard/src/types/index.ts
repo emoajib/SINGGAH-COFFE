@@ -403,6 +403,7 @@ export interface DashboardSummary {
   total_sales: number
   total_cogs: number
   total_expenses: number
+  inventory_purchases?: number
   net_profit: number
   cumulative_net_profit?: number
   low_stock_count: number
