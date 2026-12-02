@@ -18,7 +18,7 @@ Wajib diperbarui setiap kali menyelesaikan satu item (fix/feature) sebelum commi
 |---|---|---|---|---|
 | 1 | Akurasi Keuangan & Cash Flow (dashboard, PSAK date filter, settings allowlist, order_time) | Done (menunggu deploy) | `9938109`, `f4ffbc7`, `2ddc809`, `db4644c` | ✅ |
 | 2 | Integritas Bagi Hasil & Kasbon (partial settlement, filter beban, PSAK cashbon/mark-paid) | Done (menunggu deploy) | `8efd71d`, `9293a06`, `d747ec3` | ⏳ |
-| 3 | Keselarasan Operasional (public menu, tax/service PSAK, shift close, loyalty, stock opname) | Planned | — | — |
+| 3 | Keselarasan Operasional (public menu, tax/service PSAK, shift close, loyalty, stock opname) | Done (menunggu deploy) | `149064e`, `e52dc92`, `ab2ae4c`, `289af50`, `6140f17` | ⏳ |
 
 ---
 
@@ -52,11 +52,11 @@ Wajib diperbarui setiap kali menyelesaikan satu item (fix/feature) sebelum commi
 
 | # | Item | Bug ID | Rencana file | Rencana test | Guardrail |
 |---|---|---|---|---|---|
-| 3.1 | Ketersediaan menu publik mengikuti `kedai_stock` (bukan gudang) | BUG-014 | `usecase/product_usecase.go` | test menu stok gudang saja = habis | Satu fungsi ketersediaan dipakai menu & checkout |
-| 3.2 | Kirim `taxAmount`/`serviceAmount` pada `CompletePaymentWithMethod`, `UpdatePaymentMethod`, `WebhookUsecase` | BUG-015 | `usecase/order_usecase.go`, `usecase/webhook_usecase.go` | test jurnal 2102/4102 | Payload order selalu lewat `orderEventPayload` |
-| 3.3 | Selaraskan `ShiftInstance.Close()` dengan `ProfitSharingUsecase` (biaya bersama `is_shared`) | BUG-016 | `usecase/shift_close.go`, `usecase/profit_sharing_usecase.go` | test angka owner/pool sama | Gunakan satu fungsi alokasi biaya |
-| 3.4 | Relasi barista berbasis nama → `barista_id` (data baru) | BUG-017 | model + repo + usecase | test rename tidak memutus kasbon | Migrasi bertahap, fallback nama untuk data lama |
-| 3.5 | Loyalty redeem masuk CashBook/PSAK & potong stok; Stock Opname buat mutasi ADJ | BUG-018/019 | `usecase/loyalty_usecase.go`, `usecase/stock_opname_usecase.go` | test cashbook + stok | Idempotency key per redeem/opname |
+| 3.1 | Ketersediaan menu publik mengikuti `kedai_stock` (bukan gudang) | BUG-014 | `usecase/product_usecase.go` | `TestProductUsecase_GetPublicMenu_UsesKedaiStockOnly` | Satu fungsi ketersediaan dipakai menu & checkout | Done |
+| 3.2 | Kirim `taxAmount`/`serviceAmount` pada `CompletePaymentWithMethod`, `WebhookUsecase` | BUG-015 | `usecase/order_usecase.go`, `usecase/webhook_usecase.go` | `TestOrderUsecase_CompletePayment_PreservesTaxAndServiceInPSAKPayload` | Payload order selalu lewat `orderEventPayload` | Done |
+| 3.3 | Selaraskan `ShiftInstance.Close()` dengan `ProfitSharingUsecase` (biaya bersama via sharingExcludedCategories) | BUG-016 | `usecase/shift_close.go`, `usecase/profit_sharing_usecase.go` | `TestShiftInstance_Close_AllocatesSharedExpensesLikeProfitSharing` | Gunakan satu fungsi alokasi biaya | Done |
+| 3.4 | Relasi barista berbasis PersonID (baristas PK) + fallback nama | BUG-017 | model + repo + usecase + barista_repo | `TestCashbonUsecase_CreateResolvesPersonID`, `TestMatchesBarista_*` | Migrasi bertahap, fallback nama untuk data lama | Done |
+| 3.5 | Loyalty redeem masuk CashBook/PSAK; Stock Opname buat mutasi ADJ | BUG-018/019 | `usecase/loyalty_usecase.go`, `usecase/stock_opname_usecase.go` | `TestLoyaltyUsecase_RedeemReward_WritesCashBookAndOutbox`, `TestStockOpnameUsecase_Create_CreatesADJMutations` | Idempotency key per redeem/opname | Done |
 
 ---
 
