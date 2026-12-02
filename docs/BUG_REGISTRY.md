@@ -9,7 +9,7 @@ Konvensi ID: `Axx` (audit awal), `BUG-xxx` (baru), atau ID backlog (`SEC-xx`, `D
 3. Reviewer menolak PR yang memperbaiki bug tanpa entri registry.
 4. Status: `Open`, `Fixed`, `Verified`, `By design`, `Won't fix`.
 
-Last synced commit: (isi manual per rilis)
+Last synced commit: `db4644c` (Batch 1: BUG-007..010)
 
 ---
 
@@ -70,6 +70,10 @@ Last synced commit: (isi manual per rilis)
 | BUG-004 | Sedang | Dashboard summary mengabaikan `end` untuk total sales/COGS/expense (hanya `since`) | `backend/internal/usecase/report_usecase.go:GetDashboardSummary` | `4c4fba0` | `TestReportUsecase_DashboardCache_IsolatedPerOutletAndPeriod` | go test | Fixed |
 | BUG-005 | Sedang | Kehadiran barista di Jadwal & Shift tidak tersinkron ke Attendance JSON Bagi Hasil (manual input ulang) | `backend/internal/usecase/profit_sharing_usecase.go` (belum ada bridge) | `ffe4353` | `TestSyncAttendanceFromOps` | go test | Fixed |
 | BUG-006 | Sedang | Manajer tidak bisa melihat angka Bagi Hasil & Kasbon (padahal perlu tahu jatahnya); sebaliknya endpoint orang periode belum di-scope outlet | `backend/internal/routes/routes.go` (GET profit-sharing owner-only), `profit_sharing_usecase.go:GetPeople` | `96883c1` | `TestGetPeople_OutletScope` | go test + role gate UI | Fixed |
+| BUG-007 | Tinggi | Dashboard summary menghitung ganda `Bahan Baku (HPP)` pada `TotalExpenses` dan `NetProfit` dibanding Laporan Laba Rugi | `backend/internal/usecase/report_usecase.go:GetDashboardSummary` | `9938109` | `TestReportUsecase_GetDashboardSummary_ExcludesBahanBakuFromExpenses` | go test | Fixed |
+| BUG-008 | Tinggi | `GetOperationalTotalsRange` menghitung modal laci kasir (`cash_register_open:%`) dan tukar uang (`exchange:%`) ke pendapatan/beban operasional | `backend/internal/repository/postgres/cash_book_repo.go:GetOperationalTotalsRange` | `f4ffbc7` | `TestCashBookRepo_GetOperationalTotalsRange_ExcludesFloatAndExchange` | go test | Fixed |
+| BUG-009 | Tinggi | Filter tanggal akhir laporan PSAK tidak inklusif seharian penuh, `FindByAccountID`/`GetBalanceByAccount` duplikat JOIN `psak_journal_entries`, dan `order.completed` memakai `time.Now()` alih-alih `order_time` | `backend/internal/repository/postgres/journal_item_repo.go`, `journal_repo.go`, `psak/journal_handler.go`, `usecase/order_usecase.go` | `2ddc809` | `TestJournalDateFilter_EndInclusiveAndSingleJoin`, `TestJournalEventHandler_UsesOrderTime` | go test | Fixed |
+| BUG-010 | Sedang | Pengaturan modal awal, masa amortisasi BEP, dan kategori pengecualian bagi hasil ditolak validasi `SettingsUsecase` | `backend/internal/usecase/settings_usecase.go:validateSetting` | `db4644c` | `TestSettingsUsecase_AllowsBEPAndSharingKeys` | go test | Fixed |
 
 ---
 
