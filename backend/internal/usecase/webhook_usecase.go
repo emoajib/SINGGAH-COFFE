@@ -80,17 +80,10 @@ func (uc *WebhookUsecase) ProcessXenditWebhook(callbackToken string, payload Xen
 			return nil
 		}
 
-		// Find order by external_id (which maps to OrderNumber)
-		type orderRow struct {
-			ID uint
-		}
-		var found orderRow
-		tx.Raw("SELECT id FROM orders WHERE order_number = ?", payload.ExternalID).Scan(&found)
-		if found.ID == 0 {
-			return nil
-		}
-
-		loadedOrder, err := orderRepo.FindByIDWithItems(found.ID)
+		// Find order by external_id (which maps to OrderNumber).
+		// Order number format ORD-<timestamp>-<pickupcode> dijamin globally unique,
+		// sehingga tidak perlu filter outlet_id.
+		loadedOrder, err := orderRepo.FindByOrderNumber(payload.ExternalID)
 		if err != nil || loadedOrder == nil {
 			return nil
 		}

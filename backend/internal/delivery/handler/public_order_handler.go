@@ -65,7 +65,9 @@ func (h *PublicOrderHandler) CreatePublicOrder(c *gin.Context) {
 		return
 	}
 
-	res, err := h.orderUsecase.CreatePublicSelfOrder(req)
+	// Endpoint publik tidak punya auth context, gunakan outlet default (1)
+	// untuk single-outlet setup. Order akan di-scoped ke outlet ini.
+	res, err := h.orderUsecase.CreatePublicSelfOrder(req, 1)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return

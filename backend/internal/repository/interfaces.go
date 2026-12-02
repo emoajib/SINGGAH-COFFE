@@ -66,6 +66,9 @@ type StockMutationRepository interface {
 type OrderRepository interface {
 	FindByID(id uint) (*entity.Order, error)
 	FindByIDWithItems(id uint) (*entity.Order, error)
+	// FindByOrderNumber mencari order berdasarkan order_number (untuk webhook).
+	// Order number format ORD-<timestamp>-<pickupcode> dijamin globally unique.
+	FindByOrderNumber(orderNumber string) (*entity.Order, error)
 	FindAll(limit, offset int, outletID ...uint) ([]entity.Order, error)
 	FindAllFiltered(start, end, status string, limit, offset int, outletID ...uint) ([]entity.Order, error)
 	Create(order *entity.Order) error

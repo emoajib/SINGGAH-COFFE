@@ -61,6 +61,16 @@ func (r *orderRepository) FindByIDWithItems(id uint) (*entity.Order, error) {
 	return toDomainOrder(&m), nil
 }
 
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func (r *orderRepository) FindByOrderNumber(orderNumber string) (*entity.Order, error) {
+	var m models.Order
+	if err := r.db.Preload("OrderItems").Preload("OrderItems.Product").
+		Where("order_number = ?", orderNumber).First(&m).Error; err != nil {
+		return nil, err
+	}
+	return toDomainOrder(&m), nil
+}
+
 func (r *orderRepository) FindAll(limit, offset int, outletID ...uint) ([]entity.Order, error) {
 	tx := r.db.Preload("OrderItems").Preload("OrderItems.Product").Order("created_at desc").Limit(limit).Offset(offset)
 	tx = scopeOutlet(tx, "orders", outletID...)

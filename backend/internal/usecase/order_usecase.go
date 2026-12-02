@@ -86,10 +86,14 @@ func (uc *OrderUsecase) GetAllFiltered(start, end, status string, limit, offset 
 	return resp, nil
 }
 
-func (uc *OrderUsecase) GetByID(id uint) (*entity.OrderResponse, error) {
+func (uc *OrderUsecase) GetByID(id uint, outletID ...uint) (*entity.OrderResponse, error) {
 	order, err := uc.orderRepo.FindByIDWithItems(id)
 	if err != nil {
 		return nil, domainErrors.NewNotFoundError("order")
+	}
+	// Cegah IDOR: pastikan order milik outlet peminta
+	if err := assertOutletAccess("order", order.OutletID, outletID); err != nil {
+		return nil, err
 	}
 	resp := order.ToResponse()
 	return &resp, nil
@@ -666,6 +670,10 @@ func (uc *OrderUsecase) CompletePaymentWithMethod(id uint, actualMethod string, 
 	previousMethod := order.PaymentMethod
 	previousStatus := order.PaymentStatus
 	if actualMethod != "" {
+		if !validPaymentMethods[actualMethod] {
+			return nil, domainErrors.NewInvalidInputError(
+				fmt.Sprintf("metode pembayaran tidak valid: %s. Pilih: Cash, QRIS, Lainnya, Transfer", actualMethod))
+		}
 		order.PaymentMethod = actualMethod
 	} else if order.PaymentMethod == "Unpaid" || order.PaymentMethod == "Belum Bayar" {
 		order.PaymentMethod = "Cash"

@@ -1738,10 +1738,25 @@ func (uc *ProfitSharingUsecase) Recalculate(id uint, ratio float64, outletID ...
 	return nil
 }
 
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+// M6: Delete dijalankan dalam transaction untuk atomicitas (seperti Recalculate).
+// Menghindari korupsi data bila satu langkah gagal setengah jalan.
 func (uc *ProfitSharingUsecase) Delete(id uint, outletID ...uint) error {
 	if len(outletID) == 0 {
 		return domainErrors.NewInvalidInputError("outlet ID required")
 	}
+
+	tx := uc.db.Begin()
+	if tx.Error != nil {
+		return tx.Error
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			tx.Rollback()
+		}
+	}()
+
 	existing, err := uc.periodRepo.FindByID(id)
 	if err != nil {
 		return domainErrors.NewNotFoundError("periode")
@@ -1753,27 +1768,39 @@ func (uc *ProfitSharingUsecase) Delete(id uint, outletID ...uint) error {
 	// Reverse cashbook entry jika periode sudah dibayar
 	if existing.Status == "paid" {
 		// BUG-013: batalkan jurnal pembayaran sebelum Buku Kas dihapus.
-		if err := uc.voidProfitSharingJournals(uc.db, existing.ID, outletID[0]); err != nil {
+		if err := uc.voidProfitSharingJournals(tx, existing.ID, outletID[0]); err != nil {
 			return err
 		}
-		uc.cashBookRepo.DeleteByProfitSharingPeriod(existing.ID, outletID...)
+		if _, err := uc.cashBookRepo.DeleteByProfitSharingPeriod(existing.ID, outletID...); err != nil {
+			return err
+		}
 	}
 
 	// Kembalikan kasbon yang dipotong periode ini agar tidak hilang saat periode dihapus.
-	if err := restorePeriodCashbons(uc.db, existing.ID, outletID[0]); err != nil {
+	if err := restorePeriodCashbons(tx, existing.ID, outletID[0]); err != nil {
 		return err
 	}
 
 	// BUG-012: hapus expense bagi hasil periode ini agar tidak menjadi beban periode lain.
-	if err := uc.db.Where("outlet_id = ? AND notes = ?", outletID[0], fmt.Sprintf("profit_sharing_period_%d", existing.ID)).
+	if err := tx.Where("outlet_id = ? AND notes = ?", outletID[0], fmt.Sprintf("profit_sharing_period_%d", existing.ID)).
 		Delete(&models.Expense{}).Error; err != nil {
 		return err
 	}
 
 	// Delete people
-	uc.profitSharingPersonRepo.DeleteByPeriodID(existing.ID)
+	if err := uc.profitSharingPersonRepo.DeleteByPeriodID(existing.ID); err != nil {
+		return err
+	}
 
-	return uc.periodRepo.Delete(id)
+	if err := uc.periodRepo.Delete(id); err != nil {
+		return err
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		return err
+	}
+	committed = true
+	return nil
 }
 
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
