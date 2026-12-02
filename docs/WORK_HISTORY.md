@@ -17,7 +17,7 @@ Wajib diperbarui setiap kali menyelesaikan satu item (fix/feature) sebelum commi
 | Batch | Fokus | Status | Commit | CI |
 |---|---|---|---|---|
 | 1 | Akurasi Keuangan & Cash Flow (dashboard, PSAK date filter, settings allowlist, order_time) | Done (menunggu deploy) | `9938109`, `f4ffbc7`, `2ddc809`, `db4644c` | ✅ |
-| 2 | Integritas Bagi Hasil & Kasbon (partial settlement, filter beban, PSAK cashbon/mark-paid) | Planned | — | — |
+| 2 | Integritas Bagi Hasil & Kasbon (partial settlement, filter beban, PSAK cashbon/mark-paid) | Done (menunggu deploy) | `8efd71d`, `9293a06`, `d747ec3` | ⏳ |
 | 3 | Keselarasan Operasional (public menu, tax/service PSAK, shift close, loyalty, stock opname) | Planned | — | — |
 
 ---
@@ -42,9 +42,9 @@ Wajib diperbarui setiap kali menyelesaikan satu item (fix/feature) sebelum commi
 
 | # | Item | Bug ID | Rencana file | Rencana test | Guardrail |
 |---|---|---|---|---|---|
-| 2.1 | Partial settlement kasbon saat Finalize (cap 50%): `RemainingBalance`, status `partial`, pulih saat Recalculate/Delete | BUG-011 | `usecase/profit_sharing_usecase.go`, `repository/postgres/cashbon_repo.go` | test finalize cap + recalc restore | Jangan ubah `Amount` asli (harus cocok dengan CashBook `cashbon:{id}`) |
-| 2.2 | Samakan filter `ExpensesBreakdown` Finalize/GetAll dengan `uc.sharingExcluded()`; hapus Expense `profit_sharing_period_%` saat Recalculate/Delete | BUG-012 | `usecase/profit_sharing_usecase.go`, `repository/postgres/expense_repo.go` | test no double-cut lintas periode | Kecualikan hanya baris bertanda `profit_sharing_period_%`, bukan seluruh "Gaji & Upah" |
-| 2.3 | Integrasi PSAK outbox untuk Cashbon & MarkAsPaid + fallback akun | BUG-013 | `usecase/profit_sharing_usecase.go`, `usecase/cashbon_usecase.go`, `psak/journal_handler.go` | test event terkirim + idempotent | Fallback akun seperti pola 3103→3101 |
+| 2.1 | Partial settlement kasbon saat Finalize (cap 50%): `RemainingBalance`, status `partial`, pulih saat Recalculate/Delete | BUG-011 | `usecase/profit_sharing_usecase.go`, `repository/postgres/cashbon_repo.go`, `scripts/migrations/2026-12-02_add_cashbon_period_settled_amount.sql` | `TestSettlePeriodCashbons_*`, `TestRestorePeriodCashbons_*` | Jangan ubah `Amount` asli; `PeriodSettledAmount` mencatat potongan periode agar restore tepat | Done |
+| 2.2 | Samakan filter `ExpensesBreakdown` dengan `uc.sharingExcluded()`; abaikan Expense `profit_sharing_period_%` | BUG-012 | `usecase/profit_sharing_usecase.go`, `repository/postgres/profit_sharing_repo.go` | `TestProfitSharingExpenses_ExcludePreviousPayouts` | Kecualikan hanya baris bertanda `profit_sharing_period_%`, bukan seluruh "Gaji & Upah" | Done |
+| 2.3 | Integrasi PSAK outbox untuk Cashbon & MarkAsPaid + fallback akun | BUG-013 | `usecase/profit_sharing_usecase.go`, `usecase/cashbon_usecase.go`, `psak/journal_handler.go` | `TestJournalEventHandler_Cashbon*`, `TestCashbonUsecase_*PSAKOutbox` | Akun 1106 fallback 1102; 5202 fallback 5201; owner ref terpisah agar void tepat | Done |
 
 ---
 
@@ -69,3 +69,8 @@ Wajib diperbarui setiap kali menyelesaikan satu item (fix/feature) sebelum commi
 5. **Bagi Hasil**: jangan pernah mengubah nominal asli kasbon; pakai `remaining_balance` untuk sisa.
 6. **Outbox PSAK**: payload harus membawa waktu transaksi asli, bukan waktu worker.
 7. **Gate wajib sebelum commit**: `go vet ./...`, `go test ./...`, `npx tsc --noEmit`, `npm run build`.
+8. **Kolom DB baru**: `RUN_MIGRATIONS` default OFF di produksi → wajib tambah file idempoten di `scripts/migrations/` (pola `information_schema` + PREPARE), jangan hanya andalkan AutoMigrate.
+9. **Outbox PSAK unik** per `(event_type, reference_type, reference_id)` dan memakai `OnConflict DoNothing`. Untuk event yang harus bisa terbit ulang (bayar → recalc → bayar lagi), pakai reference_id yang unik per siklus (mis. ID Buku Kas / ID Expense), bukan ID periode.
+10. **Jurnal void**: setiap event yang membuat jurnal harus punya pasangan void dengan source_type/source_id yang sama; `voidOriginalEntry` aman dipanggil walau jurnal belum ada.
+11. **Bagi hasil owner**: pakai reference Buku Kas `profit-sharing-owner:<id>` terpisah dari barista agar void tepat sasaran.
+12. **Angka asli kasbon** (`Amount`) tidak boleh diubah; semua sisa/potongan memakai `RemainingBalance` + `PeriodSettledAmount`.

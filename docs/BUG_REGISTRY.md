@@ -9,7 +9,7 @@ Konvensi ID: `Axx` (audit awal), `BUG-xxx` (baru), atau ID backlog (`SEC-xx`, `D
 3. Reviewer menolak PR yang memperbaiki bug tanpa entri registry.
 4. Status: `Open`, `Fixed`, `Verified`, `By design`, `Won't fix`.
 
-Last synced commit: `db4644c` (Batch 1: BUG-007..010)
+Last synced commit: `d747ec3` (Batch 1–2: BUG-007..013)
 
 ---
 
@@ -74,6 +74,9 @@ Last synced commit: `db4644c` (Batch 1: BUG-007..010)
 | BUG-008 | Tinggi | `GetOperationalTotalsRange` menghitung modal laci kasir (`cash_register_open:%`) dan tukar uang (`exchange:%`) ke pendapatan/beban operasional | `backend/internal/repository/postgres/cash_book_repo.go:GetOperationalTotalsRange` | `f4ffbc7` | `TestCashBookRepo_GetOperationalTotalsRange_ExcludesFloatAndExchange` | go test | Fixed |
 | BUG-009 | Tinggi | Filter tanggal akhir laporan PSAK tidak inklusif seharian penuh, `FindByAccountID`/`GetBalanceByAccount` duplikat JOIN `psak_journal_entries`, dan `order.completed` memakai `time.Now()` alih-alih `order_time` | `backend/internal/repository/postgres/journal_item_repo.go`, `journal_repo.go`, `psak/journal_handler.go`, `usecase/order_usecase.go` | `2ddc809` | `TestJournalDateFilter_EndInclusiveAndSingleJoin`, `TestJournalEventHandler_UsesOrderTime` | go test | Fixed |
 | BUG-010 | Sedang | Pengaturan modal awal, masa amortisasi BEP, dan kategori pengecualian bagi hasil ditolak validasi `SettingsUsecase` | `backend/internal/usecase/settings_usecase.go:validateSetting` | `db4644c` | `TestSettingsUsecase_AllowsBEPAndSharingKeys` | go test | Fixed |
+| BUG-011 | Tinggi | Kasbon yang lebih besar dari potongan 50% langsung ditandai lunas sehingga sisa utang hilang; tidak ada status partial/carry-over | `backend/internal/usecase/profit_sharing_usecase.go` (`settlePeriodCashbons`, `restorePeriodCashbons`), `repository/postgres/cashbon_repo.go` | `8efd71d` | `TestSettlePeriodCashbons_PartialSettlementKeepsRemainingBalance`, `TestRestorePeriodCashbons_RestoresExactly`, `TestCashbonRepository_FindOutstandingIncludesPartial` | go test + migrasi `2026-12-02_add_cashbon_period_settled_amount.sql` | Fixed |
+| BUG-012 | Tinggi | Rincian beban bagi hasil memakai filter hardcoded (beda dengan perhitungan) dan expense pembayaran bagi hasil periode sebelumnya ikut memotong dasar periode berikutnya (potong ganda) | `backend/internal/usecase/profit_sharing_usecase.go`, `repository/postgres/profit_sharing_repo.go` | `9293a06` | `TestProfitSharingExpenses_ExcludePreviousPayouts` | go test | Fixed |
+| BUG-013 | Tinggi | Kasbon & pembayaran bagi hasil tidak menghasilkan jurnal PSAK (tidak ada piutang karyawan, beban gaji, maupun prive owner) | `backend/internal/psak/journal_handler.go`, `usecase/cashbon_usecase.go`, `usecase/profit_sharing_usecase.go`, `repository/postgres/cash_book_repo.go` | `d747ec3` | `TestJournalEventHandler_CashbonCreatedJournal`, `TestJournalEventHandler_CashbonSettledJournal`, `TestJournalEventHandler_OwnerPayoutJournal`, `TestCashbonUsecase_CreateWritesPSAKOutbox` | go test | Fixed |
 
 ---
 
