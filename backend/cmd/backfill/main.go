@@ -71,18 +71,20 @@ func main() {
 	doOrders := flag.Bool("orders", false, "Phase 1: Backfill completed orders")
 	doExpenses := flag.Bool("expenses", false, "Phase 2: Backfill expenses + inventory auto-expenses")
 doVoids := flag.Bool("voids", false, "Phase 3: Backfill voided orders (original + reversal)")
+	doPeriods := flag.Bool("periods", false, "Phase 4: Backfill profit-sharing period journals (kasbon, beban gaji, prive owner)")
 	syncTotal := flag.Bool("sync-total", false, "Sync orders.total_amount to match SUM(order_items.price * quantity)")
 	outletID := flag.Uint("outlet-id", 0, "Outlet ID to backfill (0 = all outlets)")
 	limit := flag.Int("limit", 500, "Max records per batch")
 	flag.Parse()
 
-	if !*all && !*doAccounts && !*doOrders && !*doExpenses && !*doVoids && !*syncTotal {
+	if !*all && !*doAccounts && !*doOrders && !*doExpenses && !*doVoids && !*doPeriods && !*syncTotal {
 		fmt.Println("Usage: go run cmd/backfill/main.go [flags]")
 		fmt.Println("  --all            Run all phases")
 		fmt.Println("  --accounts       Phase 0.5: Seed PSAK accounts")
 		fmt.Println("  --orders         Phase 1: Backfill completed orders")
 		fmt.Println("  --expenses       Phase 2: Backfill expenses")
 		fmt.Println("  --voids          Phase 3: Backfill voided orders")
+		fmt.Println("  --periods        Phase 4: Backfill profit-sharing period journals")
 		fmt.Println("  --sync-total     Sync orders.total_amount to match order_items")
 		fmt.Println("  --dry-run        Print SQL without executing")
 		fmt.Println("  --outlet-id      Outlet ID (0 = all)")
@@ -118,6 +120,9 @@ doVoids := flag.Bool("voids", false, "Phase 3: Backfill voided orders (original 
 	}
 	if *all || *doVoids {
 		backfillVoids(db, *outletID, *limit, *dryRun)
+	}
+	if *all || *doPeriods {
+		backfillProfitSharingPeriods(db, *outletID, *limit, *dryRun)
 	}
 }
 
@@ -231,9 +236,11 @@ func seedAccounts(db *sql.DB, filterOutlet uint, dryRun bool) {
 
 	defaults := []struct{ code, name, typ string }{
 		{"1101", "Kas", "asset"}, {"1102", "Piutang Usaha", "asset"}, {"1103", "Persediaan", "asset"},
+		{"1106", "Piutang Karyawan", "asset"},
 		{"1201", "Peralatan", "asset"}, {"1202", "Akumulasi Depresiasi", "asset"},
 		{"2101", "Utang Usaha", "liability"}, {"2102", "Utang Pajak (PPN)", "liability"},
 		{"3101", "Modal Usaha", "equity"}, {"3102", "Laba Ditahan", "equity"},
+		{"3103", "Prive", "equity"},
 		{"4101", "Pendapatan Penjualan", "revenue"}, {"4102", "Pendapatan Service", "revenue"},
 		{"5101", "HPP / Beban Pokok", "expense"}, {"5201", "Beban Operasional", "expense"},
 		{"5202", "Beban Gaji", "expense"}, {"5203", "Beban Sewa", "expense"},
@@ -626,4 +633,170 @@ func backfillVoids(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
 	}
 }
 
+// backfillProfitSharingPeriods merekonstruksi jurnal PSAK untuk periode bagi hasil
+// yang sudah dibayar (status "paid") sebelum outbox PSAK ada (BUG-013b).
+// Membuat jurnal untuk:
+//   - Barista: DR 5202 Beban Gaji / CR 1101 Kas (jatah bersih)
+//   - Kasbon barista: DR 5202 Beban Gaji / CR 1106 Piutang Karyawan (potongan)
+//   - Owner: DR 3103 Prive / CR 1101 Kas (pembagian owner)
+// Idempoten: skip jika sudah ada entri journal dengan source_type="profit_sharing_period" dan source_id=period.ID.
+func backfillProfitSharingPeriods(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
+	log.Println("=== Phase 4: Backfilling profit-sharing period journals ===")
+	ids, err := outletIDs(db, filterOutlet)
+	if err != nil {
+		log.Fatalf("Failed to query outlets: %v", err)
+	}
+
+	for _, oid := range ids {
+		accounts, err := accountMap(db, oid)
+		if err != nil {
+			log.Printf("Outlet %d: failed to load accounts: %v", oid, err)
+			continue
+		}
+		kas := accounts["1101"]
+		bebanGaji := accounts["5202"]
+		prive := accounts["3103"]
+		piutangKaryawan := accounts["1106"]
+
+		offset := 0
+		processed := 0
+		for {
+			rows, err := db.Query(
+				"SELECT id, period_end, keeper_amount, owner_amount, status FROM profit_sharing_periods WHERE outlet_id = ? AND status = 'paid' ORDER BY id ASC LIMIT ? OFFSET ?",
+				oid, limit, offset,
+			)
+			if err != nil {
+				log.Printf("Outlet %d: query profit_sharing_periods failed: %v", oid, err)
+				break
+			}
+
+			for rows.Next() {
+				var periodID uint
+				var periodEnd time.Time
+				var keeperAmount, ownerAmount float64
+				var status string
+				if err := rows.Scan(&periodID, &periodEnd, &keeperAmount, &ownerAmount, &status); err != nil {
+					log.Printf("Outlet %d: scan period failed: %v", oid, err)
+					continue
+				}
+
+				dup, _ := hasDuplicate(db, "profit_sharing_period", periodID)
+				if dup {
+					continue
+				}
+
+				var items []journalItem
+				desc := fmt.Sprintf("Bagi hasil periode #%d", periodID)
+
+				// Ambil semua orang dalam periode ini
+				personRows, err := db.Query(
+					"SELECT id, name, role, amount, cashbon_reduction FROM profit_sharing_people WHERE period_id = ? AND outlet_id = ?",
+					periodID, oid,
+				)
+				if err != nil {
+					log.Printf("Outlet %d: query people for period %d failed: %v", oid, periodID, err)
+					continue
+				}
+
+				for personRows.Next() {
+					var personID uint
+					var name, role string
+					var amount, cashbonReduction float64
+					if err := personRows.Scan(&personID, &name, &role, &amount, &cashbonReduction); err != nil {
+						continue
+					}
+
+					if role == "barista" && amount > 0 {
+						// DR 5202 Beban Gaji / CR 1101 Kas (jatah bersih barista)
+						amtInt := int64(amount)
+						items = append(items, journalItem{
+							AccountID:   bebanGaji.ID,
+							AccountCode: bebanGaji.Code,
+							AccountName: bebanGaji.Name,
+							Debit:       amtInt,
+							Description: fmt.Sprintf("Bagi Hasil: %s", name),
+							OutletID:    oid,
+						})
+						items = append(items, journalItem{
+							AccountID:   kas.ID,
+							AccountCode: kas.Code,
+							AccountName: kas.Name,
+							Credit:      amtInt,
+							Description: fmt.Sprintf("Bagi Hasil: %s", name),
+							OutletID:    oid,
+						})
+
+						// Potongan kasbon: DR 5202 Beban Gaji / CR 1106 Piutang Karyawan
+						if cashbonReduction > 0 {
+							cbInt := int64(cashbonReduction)
+							items = append(items, journalItem{
+								AccountID:   bebanGaji.ID,
+								AccountCode: bebanGaji.Code,
+								AccountName: bebanGaji.Name,
+								Debit:       cbInt,
+								Description: fmt.Sprintf("Potong kasbon %s", name),
+								OutletID:    oid,
+							})
+							items = append(items, journalItem{
+								AccountID:   piutangKaryawan.ID,
+								AccountCode: piutangKaryawan.Code,
+								AccountName: piutangKaryawan.Name,
+								Credit:      cbInt,
+								Description: fmt.Sprintf("Potong kasbon %s", name),
+								OutletID:    oid,
+							})
+						}
+					} else if role == "owner" && amount > 0 {
+						// DR 3103 Prive / CR 1101 Kas (pembagian owner)
+						amtInt := int64(amount)
+						items = append(items, journalItem{
+							AccountID:   prive.ID,
+							AccountCode: prive.Code,
+							AccountName: prive.Name,
+							Debit:       amtInt,
+							Description: desc,
+							OutletID:    oid,
+						})
+						items = append(items, journalItem{
+							AccountID:   kas.ID,
+							AccountCode: kas.Code,
+							AccountName: kas.Name,
+							Credit:      amtInt,
+							Description: desc,
+							OutletID:    oid,
+						})
+					}
+				}
+				personRows.Close()
+
+				if len(items) == 0 {
+					continue
+				}
+
+				j := journalEntry{
+					EntryNumber: nextBackfillNumber(db, periodEnd),
+					Date:        periodEnd,
+					Description: desc,
+					SourceType:  "profit_sharing_period",
+					SourceID:    periodID,
+					Status:      "posted",
+					OutletID:    oid,
+					Items:       items,
+				}
+				if err := insertJournal(db, j, dryRun); err != nil {
+					log.Printf("Outlet %d: insert journal for period %d failed: %v", oid, periodID, err)
+				} else {
+					processed++
+				}
+			}
+			rows.Close()
+
+			if processed == 0 {
+				break
+			}
+			offset += limit
+		}
+		log.Printf("Outlet %d: backfilled %d profit-sharing periods", oid, processed)
+	}
+}
 

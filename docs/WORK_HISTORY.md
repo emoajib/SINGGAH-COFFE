@@ -60,6 +60,37 @@ Wajib diperbarui setiap kali menyelesaikan satu item (fix/feature) sebelum commi
 
 ---
 
+## Iterasi Baru (rencana)
+
+| Area | Fokus | Status | Commit | CI |
+|------|-------|--------|--------|-----|
+| 1 | Backfill historical data — rekonstruksi PSAK jurnal periode paid sebelum outbox (BUG-013b) | Implementasi selesai, menunggu commit | — | ⏳ |
+| 2 | Monitoring/SRE — SLI/SLO, observabilitas, backup, prosedur insiden (Skill S15) | Dokumentasi + skrip selesai, menunggu commit | — | ⏳ |
+| 3 | Security review — threat model STRIDE, kontrol keamanan (Skill S10) | Dokumentasi selesai, menunggu commit | — | ⏳ |
+
+### Area 1 — Backfill Historical Data (BUG-013b)
+
+| # | Item | Bug ID | File utama | Test | Guardrail | Status |
+|---|------|--------|------------|------|-----------|--------|
+| 1.1 | Phase 4 backfill: rekonstruksi jurnal PSAK untuk periode bagi hasil yang sudah dibayar sebelum outbox ada | BUG-013b | `backend/cmd/backfill/main.go` (`backfillProfitSharingPeriods`, `seedAccounts` tambah 1106/3103) | Verifikasi via `--dry-run` di staging | Idempoten via `hasDuplicate(source_type="profit_sharing_period", source_id=periodID)`; jalankan di staging sebelum produksi | Implementasi selesai |
+
+### Area 2 — Monitoring/SRE (Skill S15)
+
+| # | Item | File utama | Test | Guardrail | Status |
+|---|------|------------|------|-----------|--------|
+| 2.1 | SLI/SLO untuk perjalanan kritis (`/health`, pembayaran, upload, latensi) | `docs/SLO_METRICS.md` | Verifikasi `/health` merespons 200 | Anggaran kesalahan dicatat per SLI | Dokumentasi selesai |
+| 2.2 | Runbook insiden, escalasi, prosedur pemulihan per peringatan | `docs/SRE_RUNBOOK.md` | Setiap peringatan punya runbook + pemilik | Peringatan berbasis gejala pengguna, bukan setiap metrik | Dokumentasi selesai |
+| 2.3 | Backup skrip strategi 3-2-1 + jadwal uji restore | `scripts/backup.sh` | Uji restore minimal 1x per minggu | RPO 1 jam, RTO 4 jam | Skrip selesai, belum diuji restore |
+
+### Area 3 — Security Review (Skill S10)
+
+| # | Item | File utama | Test | Guardrail | Status |
+|---|------|------------|------|-----------|--------|
+| 3.1 | Threat model STRIDE untuk aset utama (transaksi, bagi hasil, pelanggan, upload, konfigurasi) | `docs/THREAT_MODEL.md` | Setiap ancaman Tinggi/Kritis punya mitigasi | Tingkat keparahan: Kritis/Tinggi/Sedang/Rendah | Dokumentasi selesai |
+| 3.2 | Security review temuan & rekomendasi prioritas | `docs/SECURITY_REVIEW.md` | Temuan F-01 s/d F-06 teridentifikasi | Kontrol P0 wajib sebelum rilis berikutnya | Dokumentasi selesai |
+
+---
+
 ## Pelajaran / Guardrail Umum (jangan diulang)
 
 1. **JOIN + ORDER BY**: selalu kualifikasi kolom (`table.column`) saat query JOIN; `id` sering ambigu.
