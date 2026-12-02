@@ -231,3 +231,37 @@ func TestCashbonUsecase_DeleteWritesPSAKOutbox(t *testing.T) {
 	require.NoError(t, db.Where("event_type = ? AND reference_id = ?", "cashbon.deleted", c.ID).First(&ob).Error)
 	assert.Equal(t, "cashbon", ob.ReferenceType)
 }
+
+// BUG-017: tautan kasbon & bagi hasil ke barista harus pakai PersonID (PK),
+// bukan hanya nama. Mengganti nama barista tidak boleh memutus tautan historis.
+func TestCashbonUsecase_CreateResolvesPersonID(t *testing.T) {
+	db := setupCashbonTestDB(t)
+	uc := NewCashbonUsecase(db)
+
+	// Buat barista master di outlet 1.
+	require.NoError(t, db.Create(&models.Barista{
+		OutletID: 1, Name: "Rio Santoso", Status: "active",
+	}).Error)
+
+	c, err := uc.Create(&entity.BaristaCashbon{
+		BaristaName: "Rio Santoso", Amount: 50000, PaymentMethod: "Cash",
+	}, 1)
+	require.NoError(t, err)
+	assert.Greater(t, c.PersonID, uint(0), "PersonID harus ter-resolve dari nama barista")
+}
+
+func TestMatchesBarista_PersonIDTakesPrecedence(t *testing.T) {
+	// Kasbon lama untuk "Rio" dengan PersonID=5. Barista diganti nama jadi "Rio Setiawan".
+	cb := entity.BaristaCashbon{PersonID: 5, BaristaName: "Rio", Amount: 100000}
+	person := entity.ProfitSharingPerson{PersonID: 5, Name: "Rio Setiawan", Role: "barista"}
+	assert.True(t, matchesBarista(cb, person), "PersonID cocok meski nama berbeda")
+}
+
+func TestMatchesBarista_NameFallback(t *testing.T) {
+	cb := entity.BaristaCashbon{PersonID: 0, BaristaName: "Rio", Amount: 100000}
+	person := entity.ProfitSharingPerson{PersonID: 0, Name: "RIO", Role: "barista"}
+	assert.True(t, matchesBarista(cb, person), "nama case-insensitive sebagai fallback")
+
+	person2 := entity.ProfitSharingPerson{PersonID: 0, Name: "Budi", Role: "barista"}
+	assert.False(t, matchesBarista(cb, person2), "nama berbeda tidak boleh match")
+}

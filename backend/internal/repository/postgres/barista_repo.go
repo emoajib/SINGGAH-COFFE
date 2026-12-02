@@ -42,6 +42,20 @@ func (r *baristaRepository) FindByID(id uint, outletID uint) (*entity.Barista, e
 	return &res, nil
 }
 
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func (r *baristaRepository) FindByName(outletID uint, name string) (*entity.Barista, error) {
+	var m models.Barista
+	query := r.db.Where("LOWER(TRIM(name)) = LOWER(TRIM(?))", name)
+	if outletID > 0 {
+		query = query.Where("outlet_id = ?", outletID)
+	}
+	if err := query.First(&m).Error; err != nil {
+		return nil, err
+	}
+	res := toDomainBarista(&m)
+	return &res, nil
+}
+
 func (r *baristaRepository) FindByOutlet(outletID uint, status string) ([]entity.Barista, error) {
 	var list []models.Barista
 	query := r.db.Order("name ASC")

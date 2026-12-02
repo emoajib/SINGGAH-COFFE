@@ -273,6 +273,10 @@ type BaristaRepository interface {
 	Create(barista *entity.Barista) error
 	FindByID(id uint, outletID uint) (*entity.Barista, error)
 	FindByOutlet(outletID uint, status string) ([]entity.Barista, error)
+	// FindByName mencari barista by nama (case-insensitive). Dipakai BUG-017
+	// untuk meng-resolve PersonID dari nama barista saat membuat kasbon /
+	// finalize bagi hasil.
+	FindByName(outletID uint, name string) (*entity.Barista, error)
 	Update(barista *entity.Barista) error
 	Delete(id uint, outletID uint) error
 }

@@ -20,6 +20,7 @@ type CashbonUsecase struct {
 	cashbonRepo  repository.BaristaCashbonRepository
 	cashBookRepo repository.CashBookRepository
 	periodRepo   repository.ProfitSharingPeriodRepository
+	baristaRepo  repository.BaristaRepository
 }
 
 func NewCashbonUsecase(db *gorm.DB) *CashbonUsecase {
@@ -28,6 +29,7 @@ func NewCashbonUsecase(db *gorm.DB) *CashbonUsecase {
 		cashbonRepo:  postgres.NewBaristaCashbonRepository(db),
 		cashBookRepo: postgres.NewCashBookRepository(db),
 		periodRepo:   postgres.NewProfitSharingPeriodRepository(db),
+		baristaRepo:  postgres.NewBaristaRepository(db),
 	}
 }
 
@@ -145,6 +147,13 @@ func (uc *CashbonUsecase) Create(c *entity.BaristaCashbon, outletID uint) (*enti
 	c.OutletID = outletID
 	if c.Status == "" {
 		c.Status = "pending"
+	}
+	// BUG-017: resolve PersonID dari nama barista agar tautan stabil
+	// meski nama barista diubah nanti.
+	if c.PersonID == 0 {
+		if b, err := uc.baristaRepo.FindByName(outletID, c.BaristaName); err == nil {
+			c.PersonID = b.ID
+		}
 	}
 	// Kasbon baru: seluruh nominal masih menjadi utang.
 	c.RemainingBalance = c.Amount
