@@ -18,13 +18,14 @@ func NewJournalItemRepository(db *gorm.DB) *journalItemRepository {
 func (r *journalItemRepository) FindByAccountID(accountID uint, start, end string, outletID ...uint) ([]entity.JournalEntryItem, error) {
 	tx := r.db.Table("psak_journal_entry_items").
 		Where("account_id = ?", accountID)
-	if start != "" {
-		tx = tx.Joins("JOIN psak_journal_entries ON psak_journal_entries.id = psak_journal_entry_items.journal_entry_id").
-			Where("psak_journal_entries.date >= ?", start)
-	}
-	if end != "" {
-		tx = tx.Joins("JOIN psak_journal_entries ON psak_journal_entries.id = psak_journal_entry_items.journal_entry_id").
-			Where("psak_journal_entries.date <= ?", end)
+	if start != "" || end != "" {
+		tx = tx.Joins("JOIN psak_journal_entries ON psak_journal_entries.id = psak_journal_entry_items.journal_entry_id")
+		if start != "" {
+			tx = tx.Where("DATE(psak_journal_entries.date) >= DATE(?)", start)
+		}
+		if end != "" {
+			tx = tx.Where("DATE(psak_journal_entries.date) <= DATE(?)", end)
+		}
 	}
 	if len(outletID) > 0 && outletID[0] > 0 {
 		tx = tx.Where("psak_journal_entry_items.outlet_id = ? OR psak_journal_entry_items.outlet_id = 0", outletID[0])
@@ -32,7 +33,7 @@ func (r *journalItemRepository) FindByAccountID(accountID uint, start, end strin
 	tx = tx.Where("psak_journal_entry_items.journal_entry_id IN (SELECT id FROM psak_journal_entries WHERE status = 'posted')")
 
 	var ms []models.PSAKJournalEntryItem
-	if err := tx.Order("id asc").Find(&ms).Error; err != nil {
+	if err := tx.Order("psak_journal_entry_items.id asc").Find(&ms).Error; err != nil {
 		return nil, err
 	}
 	result := make([]entity.JournalEntryItem, len(ms))
@@ -46,13 +47,14 @@ func (r *journalItemRepository) GetBalanceByAccount(accountID uint, start, end s
 	tx := r.db.Table("psak_journal_entry_items").
 		Where("account_id = ?", accountID).
 		Where("psak_journal_entry_items.journal_entry_id IN (SELECT id FROM psak_journal_entries WHERE status = 'posted')")
-	if start != "" {
-		tx = tx.Joins("JOIN psak_journal_entries ON psak_journal_entries.id = psak_journal_entry_items.journal_entry_id").
-			Where("psak_journal_entries.date >= ?", start)
-	}
-	if end != "" {
-		tx = tx.Joins("JOIN psak_journal_entries ON psak_journal_entries.id = psak_journal_entry_items.journal_entry_id").
-			Where("psak_journal_entries.date <= ?", end)
+	if start != "" || end != "" {
+		tx = tx.Joins("JOIN psak_journal_entries ON psak_journal_entries.id = psak_journal_entry_items.journal_entry_id")
+		if start != "" {
+			tx = tx.Where("DATE(psak_journal_entries.date) >= DATE(?)", start)
+		}
+		if end != "" {
+			tx = tx.Where("DATE(psak_journal_entries.date) <= DATE(?)", end)
+		}
 	}
 	if len(outletID) > 0 && outletID[0] > 0 {
 		tx = tx.Where("psak_journal_entry_items.outlet_id = ? OR psak_journal_entry_items.outlet_id = 0", outletID[0])
@@ -71,10 +73,10 @@ func (r *journalItemRepository) GetTrialBalance(start, end string, outletID ...u
 		Where("psak_journal_entries.status = ?", "posted").
 		Group("psak_journal_entry_items.account_code, psak_journal_entry_items.account_name, psak_accounts.type")
 	if start != "" {
-		tx = tx.Where("psak_journal_entries.date >= ?", start)
+		tx = tx.Where("DATE(psak_journal_entries.date) >= DATE(?)", start)
 	}
 	if end != "" {
-		tx = tx.Where("psak_journal_entries.date <= ?", end)
+		tx = tx.Where("DATE(psak_journal_entries.date) <= DATE(?)", end)
 	}
 	if len(outletID) > 0 && outletID[0] > 0 {
 		tx = tx.Where("psak_journal_entry_items.outlet_id = ? OR psak_journal_entry_items.outlet_id = 0", outletID[0])
@@ -94,10 +96,10 @@ func (r *journalItemRepository) GetGeneralLedger(accountID uint, start, end stri
 		Where("psak_journal_entry_items.account_id = ?", accountID).
 		Where("psak_journal_entries.status = ?", "posted")
 	if start != "" {
-		tx = tx.Where("psak_journal_entries.date >= ?", start)
+		tx = tx.Where("DATE(psak_journal_entries.date) >= DATE(?)", start)
 	}
 	if end != "" {
-		tx = tx.Where("psak_journal_entries.date <= ?", end)
+		tx = tx.Where("DATE(psak_journal_entries.date) <= DATE(?)", end)
 	}
 	if len(outletID) > 0 && outletID[0] > 0 {
 		tx = tx.Where("psak_journal_entry_items.outlet_id = ? OR psak_journal_entry_items.outlet_id = 0", outletID[0])

@@ -32,6 +32,7 @@ type OrderEventPayload struct {
 	OutletID      uint              `json:"outlet_id"`
 	CashierName   string            `json:"cashier_name"`
 	PaymentMethod string            `json:"payment_method"`
+	OrderTime     string            `json:"order_time"`
 }
 
 // OrderEventItem carries per-line COGS for HPP journal posting.
@@ -128,6 +129,21 @@ func (h *JournalEventHandler) postJournal(event *entity.EventOutbox, entry *enti
 	return err
 }
 
+// parseEventTime parses RFC3339/datetime timestamps from outbox payloads, falling back to time.Now().
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func parseEventTime(raw string) time.Time {
+	if raw == "" {
+		return time.Now()
+	}
+	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return t
+	}
+	if t, err := time.ParseInLocation("2006-01-02 15:04:05", raw, time.Local); err == nil {
+		return t
+	}
+	return time.Now()
+}
+
 // handleOrderCompleted creates a double-entry journal for a completed order.
 //
 //	DR 1101 Kas (totalAmount)            — or DR 1102 Piutang if QRIS
@@ -166,7 +182,7 @@ func (h *JournalEventHandler) handleOrderCompleted(event *entity.EventOutbox) er
 		return fmt.Errorf("lookup accounts: %w", err)
 	}
 
-	now := time.Now()
+	now := parseEventTime(payload.OrderTime)
 	sourceID := payload.ID
 	entryNumber, err := h.journalRepo.GetNextEntryNumber(payload.OutletID)
 	if err != nil {
@@ -266,7 +282,7 @@ func (h *JournalEventHandler) handleOrderVoided(event *entity.EventOutbox) error
 		}
 	}
 
-	now := time.Now()
+	now := parseEventTime(payload.OrderTime)
 	sourceID := payload.ID
 	entryNumber, err := h.journalRepo.GetNextEntryNumber(payload.OutletID)
 	if err != nil {

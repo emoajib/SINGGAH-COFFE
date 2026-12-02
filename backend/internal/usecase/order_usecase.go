@@ -828,6 +828,13 @@ func orderEventPayload(order *entity.Order, taxService ...float64) map[string]in
 		taxAmount = taxService[0]
 		serviceAmount = taxService[1]
 	}
+	orderTimeStr := ""
+	if !order.OrderTime.IsZero() {
+		orderTimeStr = order.OrderTime.Format(time.RFC3339)
+	} else if !order.CreatedAt.IsZero() {
+		orderTimeStr = order.CreatedAt.Format(time.RFC3339)
+	}
+
 	return map[string]interface{}{
 		"id":             order.ID,
 		"order_number":   order.OrderNumber,
@@ -837,6 +844,7 @@ func orderEventPayload(order *entity.Order, taxService ...float64) map[string]in
 		"payment_method": order.PaymentMethod,
 		"outlet_id":      order.OutletID,
 		"cashier_name":   order.CashierName,
+		"order_time":     orderTimeStr,
 		"items":          items,
 		"total_cogs":     totalCOGS,
 	}

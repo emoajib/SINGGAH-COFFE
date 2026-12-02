@@ -241,10 +241,10 @@ func (r *journalRepository) GetTotalDebitCredit(start, end string, outletID ...u
 		Joins("JOIN psak_journal_entries ON psak_journal_entries.id = psak_journal_entry_items.journal_entry_id").
 		Where("psak_journal_entries.status = ?", "posted")
 	if start != "" {
-		tx = tx.Where("psak_journal_entries.date >= ?", start)
+		tx = tx.Where("DATE(psak_journal_entries.date) >= DATE(?)", start)
 	}
 	if end != "" {
-		tx = tx.Where("psak_journal_entries.date <= ?", end)
+		tx = tx.Where("DATE(psak_journal_entries.date) <= DATE(?)", end)
 	}
 	if len(outletID) > 0 && outletID[0] > 0 {
 		tx = tx.Where("psak_journal_entry_items.outlet_id = ? OR psak_journal_entry_items.outlet_id = 0", outletID[0])

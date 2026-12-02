@@ -144,3 +144,54 @@ func TestJournalEventHandler_DistinctEventsCreateDistinctJournals(t *testing.T) 
 	db.Model(&models.PSAKJournalEntry{}).Count(&entryCount)
 	assert.Equal(t, int64(2), entryCount)
 }
+
+// BUG-009 regression: jurnal order.completed harus memakai waktu transaksi
+// (order_time) dari payload outbox, bukan time.Now() saat worker memproses,
+// agar laporan PSAK per tanggal tidak salah periode saat ada backlog.
+func TestJournalEventHandler_UsesOrderTime(t *testing.T) {
+	db := setupJournalDB(t)
+
+	for _, acc := range []models.PSAKAccount{
+		{Code: "1101", Name: "Kas", Type: "asset", OutletID: 1},
+		{Code: "4101", Name: "Pendapatan Penjualan", Type: "revenue", OutletID: 1},
+		{Code: "2102", Name: "Utang Pajak", Type: "liability", OutletID: 1},
+		{Code: "4102", Name: "Pendapatan Service", Type: "revenue", OutletID: 1},
+		{Code: "5101", Name: "HPP", Type: "expense", OutletID: 1},
+		{Code: "1103", Name: "Persediaan", Type: "asset", OutletID: 1},
+	} {
+		require.NoError(t, db.Create(&acc).Error)
+	}
+
+	orderTime := time.Date(2026, 11, 24, 21, 15, 0, 0, time.Local)
+	payload, err := json.Marshal(OrderEventPayload{
+		ID:            77,
+		OrderNumber:   "ORD-77",
+		TotalAmount:   50000,
+		PaymentMethod: "Cash",
+		OutletID:      1,
+		CashierName:   "Kasir",
+		OrderTime:     orderTime.Format(time.RFC3339),
+	})
+	require.NoError(t, err)
+
+	event := &entity.EventOutbox{
+		ID: 501, EventType: "order.completed", ReferenceType: "order", ReferenceID: 77,
+		Payload: payload, Status: "pending",
+	}
+	require.NoError(t, NewJournalEventHandler(db).ProcessEvent(event))
+
+	var entry models.PSAKJournalEntry
+	require.NoError(t, db.Where("source_type = ? AND source_id = ?", "order", 77).First(&entry).Error)
+	assert.True(t, entry.Date.Equal(orderTime),
+		"tanggal jurnal harus mengikuti order_time: got %v want %v", entry.Date, orderTime)
+}
+
+// parseEventTime harus tahan terhadap payload lama (kosong) dan format tak dikenal.
+func TestParseEventTime_Fallback(t *testing.T) {
+	assert.WithinDuration(t, time.Now(), parseEventTime(""), 2*time.Second)
+	assert.WithinDuration(t, time.Now(), parseEventTime("bukan-tanggal"), 2*time.Second)
+
+	want := time.Date(2026, 11, 24, 21, 15, 0, 0, time.Local)
+	assert.True(t, parseEventTime("2026-11-24T21:15:00+07:00").Equal(want))
+	assert.True(t, parseEventTime("2026-11-24 21:15:00").Equal(want))
+}
