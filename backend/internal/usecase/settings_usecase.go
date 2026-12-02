@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -64,10 +65,25 @@ func validateSetting(key, value string) error {
 		if v != "true" && v != "false" {
 			return domainErrors.NewInvalidInputError(fmt.Sprintf("setting %s harus true/false", key))
 		}
-	case "stock_planning_period_days", "cashbon_max_per_request", "cashbon_max_outstanding", "printer_width":
+	case "stock_planning_period_days", "cashbon_max_per_request", "cashbon_max_outstanding", "printer_width",
+		"initial_capital", "initial_capital_amortization_months":
 		if v != "" {
-			if _, err := strconv.ParseFloat(v, 64); err != nil {
+			f, err := strconv.ParseFloat(v, 64)
+			if err != nil {
 				return domainErrors.NewInvalidInputError(fmt.Sprintf("setting %s harus angka", key))
+			}
+			if key == "initial_capital" && f < 0 {
+				return domainErrors.NewInvalidInputError("setting initial_capital tidak boleh negatif")
+			}
+			if key == "initial_capital_amortization_months" && f <= 0 {
+				return domainErrors.NewInvalidInputError("setting initial_capital_amortization_months harus lebih dari 0")
+			}
+		}
+	case "sharing_excluded_categories":
+		if v != "" {
+			var cats []string
+			if err := json.Unmarshal([]byte(v), &cats); err != nil {
+				return domainErrors.NewInvalidInputError("setting sharing_excluded_categories harus berupa JSON array string yang valid")
 			}
 		}
 	case "outlet_name", "outlet_phone", "outlet_address", "outlet_logo_url",
@@ -90,6 +106,10 @@ func groupForKey(key string) string {
 		return "printer"
 	case "manager_accounting_access":
 		return "security"
+	case "initial_capital", "initial_capital_amortization_months":
+		return "bep"
+	case "sharing_excluded_categories":
+		return "profit_sharing"
 	default:
 		return "general"
 	}
