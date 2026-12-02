@@ -83,7 +83,7 @@ func setupCashbonTestDB(t *testing.T) *gorm.DB {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(
-		&models.BaristaCashbon{}, &models.CashBook{}, &models.Setting{}, &models.PSAKEventOutbox{},
+		&models.BaristaCashbon{}, &models.Barista{}, &models.CashBook{}, &models.Setting{}, &models.PSAKEventOutbox{},
 	))
 	return db
 }

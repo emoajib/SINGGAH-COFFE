@@ -23,6 +23,7 @@ type LoyaltyUsecase struct {
 	loyaltyRepo  repository.LoyaltyRepository
 	feedbackRepo repository.FeedbackRepository
 	expenseRepo  repository.ExpenseRepository
+	cashBookRepo repository.CashBookRepository
 	settingRepo  repository.SettingRepository
 }
 
@@ -33,6 +34,7 @@ func NewLoyaltyUsecase(db *gorm.DB) *LoyaltyUsecase {
 		loyaltyRepo:  postgres.NewLoyaltyRepository(db),
 		feedbackRepo: postgres.NewFeedbackRepository(db),
 		expenseRepo:  postgres.NewExpenseRepository(db),
+		cashBookRepo: postgres.NewCashBookRepository(db),
 		settingRepo:  postgres.NewSettingRepository(db),
 	}
 }
@@ -229,6 +231,8 @@ func (uc *LoyaltyUsecase) GetPublicLoyaltyCard(token string) (*entity.PublicLoya
 }
 
 // RedeemReward menukarkan stempel dengan reward dan mencatat expense marketing
+// serta entri Buku Kas dan outbox PSAK (BUG-018). Idempoten per redeem melalui
+// IdempotencyKey pada mutasi stok bila reward menyangkut produk fisik.
 func (uc *LoyaltyUsecase) RedeemReward(customerID, programID, cashierID uint, rewardDetail string, rewardCost float64, notes string, outletID uint) (*entity.LoyaltyRedemption, error) {
 	program, err := uc.loyaltyRepo.FindProgramByID(programID)
 	if err != nil {
@@ -246,6 +250,8 @@ func (uc *LoyaltyUsecase) RedeemReward(customerID, programID, cashierID uint, re
 	err = uc.db.Transaction(func(tx *gorm.DB) error {
 		loyaltyRepoTx := postgres.NewLoyaltyRepository(tx)
 		expenseRepoTx := postgres.NewExpenseRepository(tx)
+		cashBookRepoTx := postgres.NewCashBookRepository(tx)
+		outboxRepoTx := postgres.NewOutboxRepository(tx)
 
 		// Hitung ulang di dalam tx (anti TOCTOU redeem konkuren).
 		inside, err := loyaltyRepoTx.CountActiveStamps(customerID, programID)
@@ -256,7 +262,7 @@ func (uc *LoyaltyUsecase) RedeemReward(customerID, programID, cashierID uint, re
 		now := time.Now()
 		var expenseID uint = 0
 
-		// Jika reward memiliki biaya HPP (misal menu gratis atau souvenir), catat sebagai beban Marketing
+		// Jika reward memiliki biaya, catat sebagai beban Marketing + Buku Kas + outbox PSAK.
 		if rewardCost > 0 {
 			exp := &entity.Expense{
 				Title:         fmt.Sprintf("Loyalty Reward: %s", rewardDetail),
@@ -271,6 +277,38 @@ func (uc *LoyaltyUsecase) RedeemReward(customerID, programID, cashierID uint, re
 			}
 			if err := expenseRepoTx.Create(exp); err == nil {
 				expenseID = exp.ID
+
+				// Entri Buku Kas (kas keluar untuk reward).
+				if err := cashBookRepoTx.Create(&entity.CashBook{
+					OutletID:    outletID,
+					Date:        now,
+					Method:      "Lainnya",
+					Type:        "expense",
+					Amount:      rewardCost,
+					Description: exp.Title,
+					Reference:   fmt.Sprintf("loyalty_redeem:%d", exp.ID),
+				}); err != nil {
+					return err
+				}
+
+				// Outbox PSAK untuk expense.created (jurnal beban marketing / CR kas).
+				if err := outboxRepoTx.Create(&entity.EventOutbox{
+					EventType:     "expense.created",
+					ReferenceType: "expense",
+					ReferenceID:   exp.ID,
+					Payload: mustMarshal(map[string]interface{}{
+						"id":             exp.ID,
+						"title":          exp.Title,
+						"amount":         exp.Amount,
+						"category":       exp.Category,
+						"payment_method": exp.PaymentMethod,
+						"outlet_id":      exp.OutletID,
+						"date":           exp.Date.Format("2006-01-02"),
+					}),
+					Status: "pending",
+				}); err != nil {
+					return err
+				}
 			}
 		}
 

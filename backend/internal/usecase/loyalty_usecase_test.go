@@ -2,9 +2,12 @@
 package usecase
 
 import (
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
@@ -24,6 +27,8 @@ func setupLoyaltyTestDB() *gorm.DB {
 		&models.LoyaltyRedemption{},
 		&models.CustomerFeedback{},
 		&models.Expense{},
+		&models.CashBook{},
+		&models.PSAKEventOutbox{},
 		&models.Setting{},
 	)
 	return db
@@ -123,4 +128,36 @@ func TestLoyaltyUsecase_CustomerFeedback(t *testing.T) {
 	assert.Len(t, feedbacks, 1)
 	assert.Equal(t, "replied", feedbacks[0].Status)
 	assert.Contains(t, feedbacks[0].OwnerReply, "Terima kasih banyak")
+}
+
+// BUG-018: RedeemReward harus membuat entri Buku Kas + outbox PSAK expense.created.
+func TestLoyaltyUsecase_RedeemReward_WritesCashBookAndOutbox(t *testing.T) {
+	db := setupLoyaltyTestDB()
+	defer func() { sqlDB, _ := db.DB(); sqlDB.Close() }()
+	uc := NewLoyaltyUsecase(db)
+
+	require.NoError(t, db.Create(&models.Customer{OutletID: 1, Phone: "08123456789", Name: "Budi", Tier: "regular"}).Error)
+	var cust models.Customer
+	require.NoError(t, db.Where("phone = ?", "08123456789").First(&cust).Error)
+	require.NoError(t, db.Create(&models.LoyaltyProgram{OutletID: 1, Name: "Stempel 10", ThresholdValue: 5, RewardType: "diskon", RewardNote: "Gratis kopi"}).Error)
+
+	// Tambah stempel cukup (5).
+	for i := 0; i < 5; i++ {
+		require.NoError(t, db.Create(&models.LoyaltyStamp{CustomerID: cust.ID, ProgramID: 1, OrderID: uint(i + 1), StampValue: 1, StampDate: time.Now(), IsUsed: false, OutletID: 1}).Error)
+	}
+
+	red, err := uc.RedeemReward(cust.ID, 1, 1, "Gratis Kopi", 15000, "Test redeem", 1)
+	require.NoError(t, err)
+	assert.Equal(t, float64(15000), red.RedeemedValue)
+
+	// CashBook entry harus ada.
+	var cb models.CashBook
+	require.NoError(t, db.Where("reference = ?", fmt.Sprintf("loyalty_redeem:%d", red.ExpenseID)).First(&cb).Error)
+	assert.Equal(t, float64(15000), cb.Amount)
+	assert.Equal(t, "expense", cb.Type)
+
+	// Outbox PSAK expense.created harus ada.
+	var ob models.PSAKEventOutbox
+	require.NoError(t, db.Where("event_type = ? AND reference_type = ? AND reference_id = ?", "expense.created", "expense", red.ExpenseID).First(&ob).Error)
+	assert.Equal(t, "pending", ob.Status)
 }

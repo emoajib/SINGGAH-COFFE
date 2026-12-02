@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ type StockOpnameUsecase struct {
 	db              *gorm.DB
 	opnameRepo      repository.StockOpnameRepository
 	ingredientRepo  repository.IngredientRepository
+	mutationRepo    repository.StockMutationRepository
 }
 
 func NewStockOpnameUsecase(db *gorm.DB) *StockOpnameUsecase {
@@ -24,6 +26,7 @@ func NewStockOpnameUsecase(db *gorm.DB) *StockOpnameUsecase {
 		db:             db,
 		opnameRepo:     postgres.NewStockOpnameRepository(db),
 		ingredientRepo: postgres.NewIngredientRepository(db),
+		mutationRepo:   postgres.NewStockMutationRepository(db),
 	}
 }
 
@@ -86,6 +89,46 @@ func (uc *StockOpnameUsecase) Create(req request.CreateStockOpnameRequest, outle
 	}
 	if err := uc.opnameRepo.Create(opname); err != nil {
 		return nil, err
+	}
+
+	// BUG-019: buat mutasi ADJ per item yang ada selisih, dan sesuaikan
+	// KedaiStock bahan baku. Idempoten per (opname, ingredient) agar repeat
+	// opname tidak menimpa atau men-duplicate mutasi.
+	for i := range opname.Items {
+		it := &opname.Items[i]
+		if it.Difference == 0 {
+			continue
+		}
+		mutationType := entity.MutationAdd
+		if it.Difference < 0 {
+			mutationType = entity.MutationSub
+		}
+		idemKey := fmt.Sprintf("opname:%d:ingredient%d", opname.ID, it.IngredientID)
+		created, err := uc.mutationRepo.CreateIdempotent(&entity.StockMutation{
+			IngredientID:   it.IngredientID,
+			Type:           string(mutationType),
+			Location:       "kedai",
+			Quantity:       math.Abs(it.Difference),
+			ReferenceID:    fmt.Sprintf("opname:%d", opname.ID),
+			Notes:          fmt.Sprintf("Stock opname: selisih %.0f %s", it.Difference, it.Unit),
+			Date:           opname.PeriodTo,
+			OutletID:       outletID,
+			IdempotencyKey: idemKey,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !created {
+			continue // sudah ada, lewati (idempoten)
+		}
+		// Sesuaikan KedaiStock bahan baku.
+		operator := "add"
+		if mutationType == entity.MutationSub {
+			operator = "sub"
+		}
+		if err := uc.ingredientRepo.UpdateStockAtomicByLocationGuarded(it.IngredientID, math.Abs(it.Difference), operator, "kedai"); err != nil {
+			return nil, err
+		}
 	}
 	return opname, nil
 }
