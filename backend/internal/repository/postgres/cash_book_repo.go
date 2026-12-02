@@ -220,7 +220,8 @@ func (r *cashBookRepository) DeleteByProfitSharingPeriod(periodID uint, outletID
 func (r *cashBookRepository) GetOperationalTotalsRange(start, end string, outletID ...uint) (income float64, expense float64, err error) {
 	buildTx := func() *gorm.DB {
 		tx := r.db.Model(&models.CashBook{}).
-			Where("(sub_type = '' OR sub_type IS NULL)") // hanya operasional biasa
+			Where("(sub_type = '' OR sub_type IS NULL)"). // hanya operasional biasa
+			Where("(reference IS NULL OR (reference NOT LIKE 'cash_register_open:%' AND reference NOT LIKE 'exchange:%'))")
 		if start != "" {
 			tx = tx.Where("DATE(date) >= ?", start)
 		}
