@@ -191,7 +191,9 @@ func TestParseEventTime_Fallback(t *testing.T) {
 	assert.WithinDuration(t, time.Now(), parseEventTime(""), 2*time.Second)
 	assert.WithinDuration(t, time.Now(), parseEventTime("bukan-tanggal"), 2*time.Second)
 
+	// RFC3339 dengan offset +07:00 → absolutnya 14:15 UTC (timezone-independent)
+	assert.True(t, parseEventTime("2026-11-24T21:15:00+07:00").Equal(time.Date(2026, 11, 24, 14, 15, 0, 0, time.UTC)))
+	// Format "2006-01-02 15:04:05" di-parse dalam time.Local
 	want := time.Date(2026, 11, 24, 21, 15, 0, 0, time.Local)
-	assert.True(t, parseEventTime("2026-11-24T21:15:00+07:00").Equal(want))
 	assert.True(t, parseEventTime("2026-11-24 21:15:00").Equal(want))
 }
