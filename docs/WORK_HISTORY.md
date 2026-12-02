@@ -91,6 +91,18 @@ Wajib diperbarui setiap kali menyelesaikan satu item (fix/feature) sebelum commi
 
 ---
 
+## Perbaikan Bug Tersembunyi (pasca Iterasi Baru)
+
+| ID | Bug | Severity | File utama | Fix commit | Test regresi | Guardrail | Status |
+|----|-----|----------|------------|------------|--------------|-----------|--------|
+| BUG-020 | Public self-order tanpa outlet_id | Tinggi | `handler/public_order_handler.go` | `b9617d9` | Order public muncul di laporan outlet | Endpoint publik lewat outlet default (1) | Fixed |
+| BUG-021 | ProfitSharing.Delete tanpa transaksi | Tinggi | `usecase/profit_sharing_usecase.go` | `b9617d9` | Delete atomic + rollback | Mirror pola transaction Recalculate | Fixed |
+| BUG-022 | CompletePaymentWithMethod tidak validasi method | Tinggi | `usecase/order_usecase.go` | `b9617d9` | Uji validasi payment method | Pakai validPaymentMethods map | Fixed |
+| BUG-023 | Order.GetByID tanpa filter outlet | Sedang | `usecase/order_usecase.go` | `b9617d9` | Uji GetByID dengan outlet filter | assertOutletAccess pada semua GetByID | Fixed |
+| BUG-024 | Webhook order lookup via raw SQL | Sedang | `usecase/webhook_usecase.go`, `repository/postgres/order_repo.go` | `b9617d9` | Uji FindByOrderNumber | Order number globally unique | Fixed |
+
+---
+
 ## Pelajaran / Guardrail Umum (jangan diulang)
 
 1. **JOIN + ORDER BY**: selalu kualifikasi kolom (`table.column`) saat query JOIN; `id` sering ambigu.
