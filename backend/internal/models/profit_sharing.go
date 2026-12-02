@@ -108,7 +108,11 @@ type BaristaCashbon struct {
 	PeriodID      uint           `json:"period_id" gorm:"index"`
 	// Kasbon cap + carry-over: sisa yang belum tertutup dibawa ke periode berikut.
 	RemainingBalance float64 `json:"remaining_balance" gorm:"default:0"`
-	RecordedBy       uint    `json:"recorded_by" gorm:"index"`
+	// PeriodSettledAmount mencatat nominal yang dipotong oleh periode terakhir
+	// (PeriodID). Dipakai untuk mengembalikan kasbon secara tepat saat periode
+	// di-Recalculate/Delete. Amount asli tidak pernah diubah.
+	PeriodSettledAmount float64 `json:"period_settled_amount" gorm:"default:0"`
+	RecordedBy          uint    `json:"recorded_by" gorm:"index"`
 	ApprovedBy       *uint   `json:"approved_by" gorm:"index"`
 }
 

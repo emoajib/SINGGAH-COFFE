@@ -256,6 +256,8 @@ type BaristaCashbonRepository interface {
 	Create(cashbon *entity.BaristaCashbon) error
 	FindByID(id uint, outletID uint) (*entity.BaristaCashbon, error)
 	FindByOutlet(outletID uint, status string) ([]entity.BaristaCashbon, error)
+	// FindOutstandingByOutlet mengembalikan kasbon yang belum lunas (pending/partial).
+	FindOutstandingByOutlet(outletID uint) ([]entity.BaristaCashbon, error)
 	FindByPeriodID(periodID uint, outletID uint) ([]entity.BaristaCashbon, error)
 	FindPendingByDateRange(start, end string, outletID uint) ([]entity.BaristaCashbon, error)
 	Update(cashbon *entity.BaristaCashbon) error

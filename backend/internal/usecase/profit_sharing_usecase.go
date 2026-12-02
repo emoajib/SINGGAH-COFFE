@@ -679,6 +679,109 @@ func (uc *ProfitSharingUsecase) calcMultiShift(shifts []entity.ShiftConfig, star
 	return out, nil
 }
 
+// settlePeriodCashbons menerapkan potongan kasbon secara FIFO (tanggal terlama
+// dahulu) untuk satu periode. Hanya sebesar yang benar-benar dipotong; bila
+// kasbon lebih besar dari potongan, statusnya 'partial' dan sisanya
+// (RemainingBalance) dibawa ke periode berikutnya. Amount asli tidak diubah.
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func settlePeriodCashbons(tx *gorm.DB, periodID uint, people []entity.ProfitSharingPerson, cashbons []entity.BaristaCashbon) error {
+	for i := range people {
+		p := &people[i]
+		if p.Role != "barista" || p.CashbonReduction <= 0 {
+			continue
+		}
+		remaining := p.CashbonReduction
+		for _, cb := range cashbons {
+			if remaining <= 0 {
+				break
+			}
+			if !matchesBarista(cb, *p) {
+				continue
+			}
+			outstanding := cashbonOutstanding(cb)
+			if outstanding <= 0 {
+				continue
+			}
+			applied := math.Min(remaining, outstanding)
+			newBalance := roundIDR(outstanding - applied)
+			status := "partial"
+			if newBalance <= 0 {
+				newBalance = 0
+				status = "settled"
+			}
+			if err := tx.Model(&models.BaristaCashbon{}).Where("id = ?", cb.ID).Updates(map[string]interface{}{
+				"status":                status,
+				"period_id":             periodID,
+				"person_id":             p.ID,
+				"remaining_balance":     newBalance,
+				"period_settled_amount": applied,
+				"updated_at":            time.Now(),
+			}).Error; err != nil {
+				return err
+			}
+			remaining -= applied
+		}
+		// Sisa kasbon yang belum tertutup dibawa ke periode berikutnya.
+		p.RemainingBalance = remaining
+	}
+	return nil
+}
+
+// restorePeriodCashbons mengembalikan kasbon yang dipotong oleh periode tertentu
+// ke status belum lunas sebelum periode dihitung ulang atau dihapus. Nominal
+// asli (Amount) tidak diubah; hanya RemainingBalance yang dikembalikan sebesar
+// potongan periode ini (PeriodSettledAmount).
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func restorePeriodCashbons(tx *gorm.DB, periodID, outletID uint) error {
+	var linked []models.BaristaCashbon
+	if err := tx.Where("period_id = ? AND outlet_id = ?", periodID, outletID).Find(&linked).Error; err != nil {
+		return err
+	}
+	for _, m := range linked {
+		restored := m.RemainingBalance + m.PeriodSettledAmount
+		if restored < 0 {
+			restored = 0
+		}
+		if restored > m.Amount {
+			restored = m.Amount
+		}
+		status := "pending"
+		switch {
+		case m.Amount <= 0 || restored <= 0:
+			status = "settled"
+			restored = 0
+		case restored < m.Amount:
+			status = "partial"
+		}
+		if err := tx.Model(&models.BaristaCashbon{}).Where("id = ?", m.ID).Updates(map[string]interface{}{
+			"status":                status,
+			"remaining_balance":     restored,
+			"period_settled_amount": 0,
+			"period_id":             0,
+			"person_id":             0,
+			"updated_at":            time.Now(),
+		}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// cashbonOutstanding mengembalikan sisa utang kasbon yang belum terpotong.
+// Amount selalu nominal asli (tidak pernah diubah) agar cocok dengan entri
+// Buku Kas `cashbon:{id}`. RemainingBalance hanya bermakna bila lebih kecil
+// dari Amount (hasil potongan sebagian).
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func cashbonOutstanding(cb entity.BaristaCashbon) float64 {
+	if cb.Status == "settled" {
+		return 0
+	}
+	if cb.RemainingBalance > 0 && cb.RemainingBalance < cb.Amount {
+		return cb.RemainingBalance
+	}
+	return cb.Amount
+}
+
 // matchesBarista mencocokkan catatan kasbon dengan barista terkait secara aman.
 // Menghindari bug 0 == 0 saat person ID masih 0 (preview/draft), serta mendukung
 // pencocokan nama secara case-insensitive dan whitespace-trimmed.
@@ -793,15 +896,19 @@ func (uc *ProfitSharingUsecase) calculatePeriod(start, end string, outletID uint
 	// agar pinjaman kasbon yang belum lunas otomatis terpotong saat bagi hasil dihitung.
 	cashbonTotals := make(map[int]float64)
 	if len(people) > 0 {
-		pendingCashbons, _ := uc.cashbonRepo.FindByOutlet(outletID, "pending")
+		pendingCashbons, _ := uc.cashbonRepo.FindOutstandingByOutlet(outletID)
 		for i := range people {
 			if people[i].Role == "barista" {
 				var personCashbons []entity.BaristaCashbon
 				var totalCashbon float64
 				for _, cb := range pendingCashbons {
 					if matchesBarista(cb, people[i]) {
+						outstanding := cashbonOutstanding(cb)
+						if outstanding <= 0 {
+							continue
+						}
 						personCashbons = append(personCashbons, cb)
-						totalCashbon += cb.Amount
+						totalCashbon += outstanding
 					}
 				}
 				// Backend adalah sumber kebenaran untuk kasbon pending barista — selalu hitung
@@ -1151,27 +1258,10 @@ func (uc *ProfitSharingUsecase) Finalize(id uint, ratio float64, outletID ...uin
 	}
 	taxNote := fmt.Sprintf("Pajak (%.0f%%) & biaya layanan (%.0f%%) hanya info, tidak memotong dasar bagi hasil", taxPct, servicePct)
 
-	// Tandai semua kasbon yang terpotong menjadi settled / lunas
+	// Terapkan potongan kasbon secara FIFO (tanggal terlama dahulu).
 	// Vetted by AI - Manual Review Required by Senior Engineer/Manager
-	pendingCashbons, _ := uc.cashbonRepo.FindByOutlet(outletID[0], "pending")
-	for _, p := range people {
-		if p.Role == "barista" && p.CashbonReduction > 0 {
-			for _, cb := range pendingCashbons {
-				if matchesBarista(cb, p) {
-					if err := tx.Model(&models.BaristaCashbon{}).Where("id = ?", cb.ID).Updates(map[string]interface{}{
-						"status":    "settled",
-						"period_id": period.ID,
-						"person_id": p.ID,
-					}).Error; err != nil {
-						return err
-					}
-				}
-			}
-		}
-	}
-	if err := tx.Model(&models.BaristaCashbon{}).Where("period_id = ?", period.ID).Updates(map[string]interface{}{
-		"status": "settled",
-	}).Error; err != nil {
+	outstandingCashbons, _ := uc.cashbonRepo.FindOutstandingByOutlet(outletID[0])
+	if err := settlePeriodCashbons(tx, period.ID, people, outstandingCashbons); err != nil {
 		return err
 	}
 
@@ -1183,7 +1273,9 @@ func (uc *ProfitSharingUsecase) Finalize(id uint, ratio float64, outletID ...uin
 	}
 
 	// Vetted by AI - Manual Review Required by Senior Engineer/Manager
-	expensesList, _ := uc.periodRepo.GetExpensesList(start, end, []string{"prive", "owner", "bagi hasil", "bagi-hasil"}, outletID[0])
+	// Samakan filter dengan perhitungan (sharingExcluded) agar rincian yang
+	// ditampilkan benar-benar mencerminkan beban yang memotong dasar bagi hasil.
+	expensesList, _ := uc.periodRepo.GetExpensesList(start, end, uc.sharingExcluded(), outletID[0])
 	for idx := range expensesList {
 		expensesList[idx].IsDeducted = (period.BasisType != "gross")
 	}
@@ -1374,6 +1466,13 @@ func (uc *ProfitSharingUsecase) Recalculate(id uint, ratio float64, outletID ...
 		}
 	}
 
+	// BUG-012: hapus expense bagi hasil periode ini agar tidak ikut terhitung
+	// sebagai beban saat periode dihitung ulang.
+	if err := tx.Where("outlet_id = ? AND notes = ?", outletID[0], fmt.Sprintf("profit_sharing_period_%d", existing.ID)).
+		Delete(&models.Expense{}).Error; err != nil {
+		return err
+	}
+
 	// Gunakan formatForDB (UTC) agar BETWEEN query konsisten dengan Finalize.
 	start := formatForDB(existing.PeriodStart)
 	end := formatForDB(existing.PeriodEnd)
@@ -1418,17 +1517,19 @@ func (uc *ProfitSharingUsecase) Recalculate(id uint, ratio float64, outletID ...
 		totalPeriodDays = 1
 	}
 
-	// Sinkronisasi data kasbon terbaru untuk barista dalam draft
+	// Kembalikan dulu kasbon yang sebelumnya dipotong oleh periode ini, lalu
+	// hitung ulang dari sisa utang terkini (pending + partial).
 	// Vetted by AI - Manual Review Required by Senior Engineer/Manager
-	pendingCashbons, _ := uc.cashbonRepo.FindByOutlet(outletID[0], "pending")
-	periodCashbons, _ := uc.cashbonRepo.FindByPeriodID(existing.ID, outletID[0])
-	allCandidateCashbons := append(pendingCashbons, periodCashbons...)
+	if err := restorePeriodCashbons(tx, existing.ID, outletID[0]); err != nil {
+		return err
+	}
+	outstandingCashbons, _ := uc.cashbonRepo.FindOutstandingByOutlet(outletID[0])
 	for i := range people {
 		if people[i].Role == "barista" {
 			var totalCashbon float64
-			for _, cb := range allCandidateCashbons {
+			for _, cb := range outstandingCashbons {
 				if matchesBarista(cb, people[i]) {
-					totalCashbon += cb.Amount
+					totalCashbon += cashbonOutstanding(cb)
 				}
 			}
 			people[i].CashbonReduction = totalCashbon
@@ -1490,6 +1591,17 @@ func (uc *ProfitSharingUsecase) Delete(id uint, outletID ...uint) error {
 		uc.cashBookRepo.DeleteByProfitSharingPeriod(existing.ID, outletID...)
 	}
 
+	// Kembalikan kasbon yang dipotong periode ini agar tidak hilang saat periode dihapus.
+	if err := restorePeriodCashbons(uc.db, existing.ID, outletID[0]); err != nil {
+		return err
+	}
+
+	// BUG-012: hapus expense bagi hasil periode ini agar tidak menjadi beban periode lain.
+	if err := uc.db.Where("outlet_id = ? AND notes = ?", outletID[0], fmt.Sprintf("profit_sharing_period_%d", existing.ID)).
+		Delete(&models.Expense{}).Error; err != nil {
+		return err
+	}
+
 	// Delete people
 	uc.profitSharingPersonRepo.DeleteByPeriodID(existing.ID)
 
@@ -1516,7 +1628,7 @@ func (uc *ProfitSharingUsecase) GetAll(outletID ...uint) ([]entity.ProfitSharing
 			if len(outletID) > 0 && outletID[0] > 0 {
 				oID = outletID[0]
 			}
-			expList, err := uc.periodRepo.GetExpensesList(start, end, []string{"prive", "owner", "bagi hasil", "bagi-hasil"}, oID)
+			expList, err := uc.periodRepo.GetExpensesList(start, end, uc.sharingExcluded(), oID)
 			if err == nil && len(expList) > 0 {
 				for idx := range expList {
 					expList[idx].IsDeducted = (periods[i].BasisType != "gross")

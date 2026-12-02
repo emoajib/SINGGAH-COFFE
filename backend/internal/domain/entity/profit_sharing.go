@@ -45,6 +45,8 @@ type BaristaCashbon struct {
 	Status        string    `json:"status"` // pending, deducted, settled
 	PeriodID      uint      `json:"period_id"`
 	RemainingBalance float64 `json:"remaining_balance"`
+	// PeriodSettledAmount = nominal yang dipotong oleh periode terakhir (PeriodID).
+	PeriodSettledAmount float64 `json:"period_settled_amount"`
 	RecordedBy    uint      `json:"recorded_by"`
 	ApprovedBy    *uint     `json:"approved_by"`
 	CreatedAt     time.Time `json:"created_at"`

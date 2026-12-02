@@ -62,6 +62,27 @@ func (r *baristaCashbonRepository) FindByOutlet(outletID uint, status string) ([
 	return result, nil
 }
 
+// FindOutstandingByOutlet mengembalikan kasbon yang belum lunas (pending/partial).
+// Kasbon berstatus partial tetap ikut dihitung agar sisa utangnya terbawa ke
+// periode berikutnya.
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func (r *baristaCashbonRepository) FindOutstandingByOutlet(outletID uint) ([]entity.BaristaCashbon, error) {
+	var list []models.BaristaCashbon
+	query := r.db.Where("status IN ?", []string{"pending", "partial"}).
+		Order("cashbon_date ASC, id ASC")
+	if outletID > 0 {
+		query = query.Where("outlet_id = ?", outletID)
+	}
+	if err := query.Find(&list).Error; err != nil {
+		return nil, err
+	}
+	result := make([]entity.BaristaCashbon, len(list))
+	for i, item := range list {
+		result[i] = toDomainCashbon(&item)
+	}
+	return result, nil
+}
+
 func (r *baristaCashbonRepository) FindByPeriodID(periodID uint, outletID uint) ([]entity.BaristaCashbon, error) {
 	var list []models.BaristaCashbon
 	query := r.db.Where("period_id = ?", periodID).Order("cashbon_date ASC")
@@ -109,6 +130,8 @@ func (r *baristaCashbonRepository) Update(c *entity.BaristaCashbon) error {
 			"status":         m.Status,
 			"period_id":      m.PeriodID,
 			"person_id":      m.PersonID,
+			"remaining_balance":      m.RemainingBalance,
+			"period_settled_amount":  m.PeriodSettledAmount,
 			"updated_at":     time.Now(),
 		}).Error
 }
@@ -148,7 +171,8 @@ func toDomainCashbon(m *models.BaristaCashbon) entity.BaristaCashbon {
 		Reason:        m.Reason,
 		Status:        m.Status,
 		PeriodID:      m.PeriodID,
-		RemainingBalance: m.RemainingBalance,
+		RemainingBalance:     m.RemainingBalance,
+		PeriodSettledAmount:  m.PeriodSettledAmount,
 		RecordedBy:    m.RecordedBy,
 		ApprovedBy:    m.ApprovedBy,
 		CreatedAt:     m.CreatedAt,
@@ -168,7 +192,8 @@ func toModelCashbon(e *entity.BaristaCashbon) *models.BaristaCashbon {
 		Reason:        e.Reason,
 		Status:        e.Status,
 		PeriodID:      e.PeriodID,
-		RemainingBalance: e.RemainingBalance,
+		RemainingBalance:     e.RemainingBalance,
+		PeriodSettledAmount:  e.PeriodSettledAmount,
 		RecordedBy:    e.RecordedBy,
 		ApprovedBy:    e.ApprovedBy,
 		CreatedAt:     e.CreatedAt,

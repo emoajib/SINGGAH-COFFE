@@ -100,12 +100,12 @@ func (uc *CashbonUsecase) Create(c *entity.BaristaCashbon, outletID uint) (*enti
 	if c.Amount > maxReq {
 		return nil, domainErrors.NewInvalidInputError(fmt.Sprintf("nominal kasbon melebihi plafon Rp %.0f per pengajuan", maxReq))
 	}
-	pendings, err := uc.cashbonRepo.FindByOutlet(outletID, "pending")
+	pendings, err := uc.cashbonRepo.FindOutstandingByOutlet(outletID)
 	if err == nil {
 		var outstanding float64
 		for _, p := range pendings {
 			if p.BaristaName == c.BaristaName {
-				outstanding += p.Amount
+				outstanding += cashbonOutstanding(p)
 			}
 		}
 		if outstanding+c.Amount > maxOut {
@@ -122,6 +122,9 @@ func (uc *CashbonUsecase) Create(c *entity.BaristaCashbon, outletID uint) (*enti
 	if c.Status == "" {
 		c.Status = "pending"
 	}
+	// Kasbon baru: seluruh nominal masih menjadi utang.
+	c.RemainingBalance = c.Amount
+	c.PeriodSettledAmount = 0
 
 	// D1: kasbon + entri Buku Kas dibuat dalam satu transaksi agar tidak
 	// ada kasbon tanpa catatan kas (atau sebaliknya).
@@ -148,9 +151,10 @@ func (uc *CashbonUsecase) Update(c *entity.BaristaCashbon, outletID uint) (*enti
 		return nil, domainErrors.NewNotFoundError("data kasbon")
 	}
 
-	// Jika kasbon sudah terpotong pada periode yang sudah final, tidak boleh diedit
-	if existing.Status == "settled" {
-		return nil, domainErrors.NewInvalidInputError("kasbon yang sudah lunas (finalized) tidak dapat diedit")
+	// Jika kasbon sudah terpotong pada periode yang sudah final (sebagian/seluruhnya),
+	// tidak boleh diedit agar RemainingBalance tidak desinkron dengan periode.
+	if existing.Status == "settled" || existing.Status == "partial" || existing.PeriodSettledAmount > 0 {
+		return nil, domainErrors.NewInvalidInputError("kasbon yang sudah terpotong pada periode final tidak dapat diedit")
 	}
 
 	if c.BaristaName != "" {
@@ -158,6 +162,8 @@ func (uc *CashbonUsecase) Update(c *entity.BaristaCashbon, outletID uint) (*enti
 	}
 	if c.Amount > 0 {
 		existing.Amount = c.Amount
+		// Kasbon pending belum terpotong: seluruh nominal menjadi utang.
+		existing.RemainingBalance = c.Amount
 	}
 	if !c.CashbonDate.IsZero() {
 		existing.CashbonDate = c.CashbonDate
@@ -189,8 +195,8 @@ func (uc *CashbonUsecase) Delete(id uint, outletID uint) error {
 	if err != nil {
 		return domainErrors.NewNotFoundError("data kasbon")
 	}
-	if existing.Status == "settled" {
-		return domainErrors.NewInvalidInputError("kasbon yang sudah lunas (finalized) tidak dapat dihapus")
+	if existing.Status == "settled" || existing.Status == "partial" || existing.PeriodSettledAmount > 0 {
+		return domainErrors.NewInvalidInputError("kasbon yang sudah terpotong pada periode final tidak dapat dihapus")
 	}
 
 	// D1: hapus kasbon + entri Buku Kas atomik.
