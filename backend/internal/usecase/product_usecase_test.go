@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
@@ -229,3 +230,54 @@ func TestProductUsecase_GetPublicMenu(t *testing.T) {
 	assert.False(t, menu.Products[2].Available) // Kacang Kulit: Makanan kemasan stock 0 -> Unavailable
 }
 
+
+// BUG-014: ketersediaan menu self-order harus mengikuti stok KEDAI saja.
+// Stok gudang tidak boleh membuat produk ber-resep tampak tersedia, karena
+// order creation menolak bila KedaiStock kurang.
+func TestProductUsecase_GetPublicMenu_UsesKedaiStockOnly(t *testing.T) {
+	db := setupProductTestDB()
+	defer func() { sqlDB, _ := db.DB(); sqlDB.Close() }()
+	uc := createProductUsecase(db)
+
+	// Bahan hanya ada di gudang: kedai kosong.
+	warehouseOnly := &entity.Ingredient{
+		Name: "Susu Gudang", Unit: "ml", CostPerUnit: 20,
+		CurrentStock: 5000, WarehouseStock: 5000, KedaiStock: 0, MinStock: 100,
+	}
+	require.NoError(t, db.Create(warehouseOnly).Error)
+	// Bahan siap di bar.
+	kedaiReady := &entity.Ingredient{
+		Name: "Kopi Bar", Unit: "gram", CostPerUnit: 100,
+		CurrentStock: 1000, WarehouseStock: 200, KedaiStock: 800, MinStock: 100,
+	}
+	require.NoError(t, db.Create(kedaiReady).Error)
+
+	// Produk A butuh bahan yang hanya ada di gudang → harus unavailable.
+	prodA, err := uc.Create(CreateProductRequest{
+		Name: "Latte Gudang", Category: "Coffee", Price: 25000, Sku: "SKU-A",
+		Recipe: []struct {
+			IngredientID uint    `json:"ingredient_id"`
+			Quantity     float64 `json:"quantity"`
+		}{{IngredientID: warehouseOnly.ID, Quantity: 200}},
+	})
+	require.NoError(t, err)
+	// Produk B butuh bahan yang ada di kedai → available.
+	prodB, err := uc.Create(CreateProductRequest{
+		Name: "Americano Bar", Category: "Coffee", Price: 20000, Sku: "SKU-B",
+		Recipe: []struct {
+			IngredientID uint    `json:"ingredient_id"`
+			Quantity     float64 `json:"quantity"`
+		}{{IngredientID: kedaiReady.ID, Quantity: 15}},
+	})
+	require.NoError(t, err)
+
+	menu, err := uc.GetPublicMenu()
+	require.NoError(t, err)
+
+	byID := make(map[uint]bool, len(menu.Products))
+	for _, p := range menu.Products {
+		byID[p.ID] = p.Available
+	}
+	assert.False(t, byID[prodA.ID], "stok gudang saja tidak boleh dianggap tersedia")
+	assert.True(t, byID[prodB.ID], "stok kedai cukup harus tersedia")
+}

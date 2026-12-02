@@ -223,14 +223,15 @@ func (uc *ProductUsecase) GetPublicMenu(outletID ...uint) (*PublicMenuResponse, 
 	var publicProducts []PublicProductItem
 
 	// Cache stok bahan untuk pengecekan ketersediaan produk ber-resep.
+	// BUG-014: menu self-order harus memakai stok KEDAI (bar), bukan
+	// kedai+gudang. Stok gudang belum bisa diracik barista, sehingga
+	// menampilkannya sebagai "tersedia" membuat pesanan gagal saat dibuat
+	// (order creation memvalidasi KedaiStock).
 	ingredientStock := make(map[uint]float64)
 	if uc.ingredientRepo != nil {
 		if ings, err := uc.ingredientRepo.FindAll(); err == nil {
 			for _, ing := range ings {
-				ingredientStock[ing.ID] = ing.KedaiStock + ing.WarehouseStock
-				if ingredientStock[ing.ID] <= 0 {
-					ingredientStock[ing.ID] = ing.CurrentStock
-				}
+				ingredientStock[ing.ID] = ing.KedaiStock
 			}
 		}
 	}
