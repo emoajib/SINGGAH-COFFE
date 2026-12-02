@@ -216,7 +216,9 @@ func (r *profitSharingPeriodRepository) GetDailyShiftFigures(start, end, startTi
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 func (r *profitSharingPeriodRepository) GetTotalExpensesExcluding(start, end string, excluded []string, outletID ...uint) (float64, error) {
 	ow, args := outletWhere("expenses", outletID...)
-	query := "DATE(date) BETWEEN DATE(?) AND DATE(?)" + ow
+	// BUG-012: jangan hitung pengeluaran bagi hasil periode sebelumnya sebagai beban.
+	query := "DATE(date) BETWEEN DATE(?) AND DATE(?)" + ow +
+		" AND (notes IS NULL OR notes NOT LIKE 'profit_sharing_period_%')"
 	params := []interface{}{start, end}
 	params = append(params, args...)
 	if len(excluded) > 0 {
@@ -232,7 +234,11 @@ func (r *profitSharingPeriodRepository) GetTotalExpensesExcluding(start, end str
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 func (r *profitSharingPeriodRepository) GetExpensesList(start, end string, excluded []string, outletID ...uint) ([]entity.ExpenseBreakdown, error) {
 	ow, args := outletWhere("expenses", outletID...)
-	query := "DATE(date) BETWEEN DATE(?) AND DATE(?)" + ow
+	// BUG-012: pengeluaran bagi hasil periode sebelumnya (notes
+	// profit_sharing_period_<id>) bukan beban operasional — bila ikut dihitung
+	// akan memotong dasar bagi hasil dua kali.
+	query := "DATE(date) BETWEEN DATE(?) AND DATE(?)" + ow +
+		" AND (notes IS NULL OR notes NOT LIKE 'profit_sharing_period_%')"
 	params := []interface{}{start, end}
 	params = append(params, args...)
 	if len(excluded) > 0 {
