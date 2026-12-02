@@ -119,6 +119,11 @@ type Order struct {
 	BaseModel
 	OrderNumber   string      `json:"order_number" gorm:"unique"`
 	TotalAmount   float64     `json:"total_amount"`
+	// Porsi pajak & service charge yang terkandung dalam TotalAmount.
+	// Disimpan saat order dibuat agar jurnal 2102/4102 konsisten di semua jalur
+	// pelunasan (kasir, QRIS webhook) — BUG-015.
+	TaxAmount     float64     `json:"tax_amount" gorm:"default:0"`
+	ServiceAmount float64     `json:"service_amount" gorm:"default:0"`
 	PaymentMethod string      `json:"payment_method"` // Cash, QRIS, Transfer
 	PaymentStatus string      `json:"payment_status"` // Unpaid, Paid, Cancelled
 	PaymentRef    string      `json:"payment_ref"`    // ID from Xendit/Midtrans

@@ -1,11 +1,13 @@
 package usecase
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
@@ -573,3 +575,43 @@ func TestOrderUsecase_CreatePublicSelfOrder_QueueLimitExceeded(t *testing.T) {
 }
 
 
+
+// BUG-015: porsi pajak & service charge harus tersimpan di order dan ikut
+// terkirim pada event PSAK di semua jalur pelunasan (kasir & webhook).
+// Sebelumnya CompletePaymentWithMethod/Webhook mengirim 0 sehingga jurnal
+// 2102 Utang Pajak / 4102 Pendapatan Service hilang.
+func TestOrderUsecase_CompletePayment_PreservesTaxAndServiceInPSAKPayload(t *testing.T) {
+	db := setupOrderTestDB()
+	defer func() { sqlDB, _ := db.DB(); sqlDB.Close() }()
+	uc := createOrderUsecase(db)
+
+	require.NoError(t, db.Create(&models.Setting{Key: "tax_percentage", Value: "10"}).Error)
+	require.NoError(t, db.Create(&models.Setting{Key: "service_charge", Value: "5"}).Error)
+
+	ing := &entity.Ingredient{Name: "Espresso", Unit: "gram", CurrentStock: 500, KedaiStock: 500, MinStock: 50, CostPerUnit: 200}
+	require.NoError(t, db.Create(ing).Error)
+	prodID := seedProductWithRecipe(db, "Kopi Susu", "KS-01", 20000, ing.ID, 15)
+
+	res, err := uc.CreatePublicSelfOrder(request.PublicCreateOrderRequest{
+		CustomerName: "Sari",
+		Items:        []request.PublicOrderItemRequest{{ProductID: prodID, Quantity: 1}},
+	})
+	require.NoError(t, err)
+	// service = 20000 * 5% = 1000; tax = (20000+1000) * 10% = 2100
+	assert.InDelta(t, 23100.0, res.TotalAmount, 0.01)
+
+	var dbOrder models.Order
+	require.NoError(t, db.Where("tracking_token = ?", res.TrackingToken).First(&dbOrder).Error)
+	assert.InDelta(t, 1000.0, dbOrder.ServiceAmount, 0.01, "service charge harus tersimpan di order")
+	assert.InDelta(t, 2100.0, dbOrder.TaxAmount, 0.01, "pajak harus tersimpan di order")
+	_, err = uc.CompletePaymentWithMethod(dbOrder.ID, "Cash")
+	require.NoError(t, err)
+
+	var ob models.PSAKEventOutbox
+	require.NoError(t, db.Where("event_type = ? AND reference_id = ?", "order.completed", dbOrder.ID).First(&ob).Error)
+
+	var payload map[string]interface{}
+	require.NoError(t, json.Unmarshal([]byte(ob.Payload), &payload))
+	assert.InDelta(t, 2100.0, payload["tax_amount"], 0.01, "tax_amount harus ikut di payload PSAK")
+	assert.InDelta(t, 1000.0, payload["service_amount"], 0.01, "service_amount harus ikut di payload PSAK")
+}

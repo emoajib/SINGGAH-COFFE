@@ -7,6 +7,8 @@ type Order struct {
 	ID               uint
 	OrderNumber      string
 	TotalAmount      float64
+	TaxAmount        float64
+	ServiceAmount    float64
 	PaymentMethod    string
 	PaymentStatus    string
 	PaymentRef       string
@@ -49,6 +51,8 @@ type OrderResponse struct {
 	ID               uint                `json:"id"`
 	OrderNumber      string              `json:"order_number"`
 	TotalAmount      float64             `json:"total_amount"`
+	TaxAmount        float64             `json:"tax_amount"`
+	ServiceAmount    float64             `json:"service_amount"`
 	PaymentMethod    string              `json:"payment_method"`
 	PaymentStatus    string              `json:"payment_status"`
 	PaymentRef       string              `json:"payment_ref"`
@@ -103,6 +107,8 @@ func (o *Order) ToResponse() OrderResponse {
 		ID:               o.ID,
 		OrderNumber:      o.OrderNumber,
 		TotalAmount:      o.TotalAmount,
+		TaxAmount:        o.TaxAmount,
+		ServiceAmount:    o.ServiceAmount,
 		PaymentMethod:    o.PaymentMethod,
 		PaymentStatus:    o.PaymentStatus,
 		PaymentRef:       o.PaymentRef,

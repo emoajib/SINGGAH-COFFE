@@ -253,6 +253,8 @@ func (uc *OrderUsecase) Create(req CreateOrderRequest, userID uint, cashierName 
 		order := &entity.Order{
 			OrderNumber:      orderNumber,
 			TotalAmount:      finalTotal,
+			TaxAmount:        taxAmount,
+			ServiceAmount:    serviceAmount,
 			PaymentMethod:    req.PaymentMethod,
 			PaymentStatus:    "Paid",
 			Status:           "Completed",
@@ -449,7 +451,7 @@ func (uc *OrderUsecase) Void(id uint, outletID ...uint) (*entity.OrderResponse, 
 			EventType:     "order.voided",
 			ReferenceType: "order",
 			ReferenceID:   order.ID,
-			Payload:       mustMarshal(orderEventPayload(order)),
+			Payload:       mustMarshal(orderEventPayload(order, order.TaxAmount, order.ServiceAmount)),
 			Status:        "pending",
 		}); err != nil {
 			return err
@@ -606,7 +608,7 @@ func (uc *OrderUsecase) UpdatePaymentMethod(id uint, newMethod string, outletID 
 				EventType:     "order.completed",
 				ReferenceType: "order",
 				ReferenceID:   order.ID,
-				Payload:       mustMarshal(orderEventPayload(order)),
+				Payload:       mustMarshal(orderEventPayload(order, order.TaxAmount, order.ServiceAmount)),
 				Status:        "pending",
 			}); err != nil {
 				return err
@@ -618,7 +620,7 @@ func (uc *OrderUsecase) UpdatePaymentMethod(id uint, newMethod string, outletID 
 				EventType:     "order.voided",
 				ReferenceType: "order",
 				ReferenceID:   order.ID,
-				Payload:       mustMarshal(orderEventPayload(order)),
+				Payload:       mustMarshal(orderEventPayload(order, order.TaxAmount, order.ServiceAmount)),
 				Status:        "pending",
 			}); err != nil {
 				return err
@@ -759,7 +761,7 @@ func (uc *OrderUsecase) CompletePaymentWithMethod(id uint, actualMethod string, 
 			EventType:     "order.completed",
 			ReferenceType: "order",
 			ReferenceID:   order.ID,
-			Payload:       mustMarshal(orderEventPayload(order)),
+			Payload:       mustMarshal(orderEventPayload(order, order.TaxAmount, order.ServiceAmount)),
 			Status:        "pending",
 		}); err != nil {
 			return err
@@ -1098,6 +1100,8 @@ func (uc *OrderUsecase) CreatePublicSelfOrder(req request.PublicCreateOrderReque
 		order := &entity.Order{
 			OrderNumber:      orderNumber,
 			TotalAmount:      finalTotal,
+			TaxAmount:        taxAmount,
+			ServiceAmount:    serviceAmount,
 			PaymentMethod:    "Belum Bayar",
 			PaymentStatus:    "Unpaid",
 			Status:           "Pending",

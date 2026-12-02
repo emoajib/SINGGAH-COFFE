@@ -171,7 +171,7 @@ func (uc *WebhookUsecase) ProcessXenditWebhook(callbackToken string, payload Xen
 				EventType:     "order.completed",
 				ReferenceType: "order",
 				ReferenceID:   loadedOrder.ID,
-				Payload:       mustMarshal(orderEventPayload(loadedOrder)),
+				Payload:       mustMarshal(orderEventPayload(loadedOrder, loadedOrder.TaxAmount, loadedOrder.ServiceAmount)),
 				Status:        "pending",
 			}); err != nil {
 				return err

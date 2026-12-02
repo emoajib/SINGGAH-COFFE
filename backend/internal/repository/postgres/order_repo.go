@@ -372,6 +372,8 @@ func toDomainOrder(m *models.Order) *entity.Order {
 		ID:               m.ID,
 		OrderNumber:      m.OrderNumber,
 		TotalAmount:      m.TotalAmount,
+		TaxAmount:        m.TaxAmount,
+		ServiceAmount:    m.ServiceAmount,
 		PaymentMethod:    m.PaymentMethod,
 		PaymentStatus:    m.PaymentStatus,
 		PaymentRef:       m.PaymentRef,
@@ -437,6 +439,8 @@ func toModelOrder(e *entity.Order) *models.Order {
 	return &models.Order{
 		OrderNumber:      e.OrderNumber,
 		TotalAmount:      e.TotalAmount,
+		TaxAmount:        e.TaxAmount,
+		ServiceAmount:    e.ServiceAmount,
 		PaymentMethod:    e.PaymentMethod,
 		PaymentStatus:    e.PaymentStatus,
 		PaymentRef:       e.PaymentRef,
