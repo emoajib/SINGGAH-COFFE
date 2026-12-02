@@ -197,6 +197,8 @@ func (uc *AccountUsecase) SeedDefaultAccounts(outletID uint) (int, error) {
 		{Code: "1103", Name: "Persediaan", Type: "asset", Level: 3, IsHeader: false, NormalBalance: "debit", ParentCode: "1100"},
 		{Code: "1104", Name: "Bank / QRIS", Type: "asset", Level: 3, IsHeader: false, NormalBalance: "debit", ParentCode: "1100"},
 		{Code: "1105", Name: "PPN Masukan", Type: "asset", Level: 3, IsHeader: false, NormalBalance: "debit", ParentCode: "1100"},
+		// Piutang Karyawan: kasbon barista (pinjaman karyawan) — BUG-013
+		{Code: "1106", Name: "Piutang Karyawan", Type: "asset", Level: 3, IsHeader: false, NormalBalance: "debit", ParentCode: "1100"},
 		{Code: "1201", Name: "Peralatan", Type: "asset", Level: 3, IsHeader: false, NormalBalance: "debit", ParentCode: "1200"},
 		{Code: "1202", Name: "Akumulasi Depresiasi", Type: "asset", Level: 3, IsHeader: false, IsContra: true, NormalBalance: "credit", ParentCode: "1200"},
 

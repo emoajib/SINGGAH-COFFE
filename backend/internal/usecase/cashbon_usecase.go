@@ -35,6 +35,30 @@ func cashbonRef(cashbonID uint) string {
 	return fmt.Sprintf("cashbon:%d", cashbonID)
 }
 
+// cashbonOutbox membuat event outbox PSAK untuk perubahan kasbon (BUG-013).
+// Handler PSAK mencatat kasbon sebagai piutang karyawan (DR 1106 / CR Kas).
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func cashbonOutbox(tx *gorm.DB, eventType string, c *entity.BaristaCashbon) error {
+	date := c.CashbonDate
+	if date.IsZero() {
+		date = time.Now()
+	}
+	return postgres.NewOutboxRepository(tx).Create(&entity.EventOutbox{
+		EventType:     eventType,
+		ReferenceType: "cashbon",
+		ReferenceID:   c.ID,
+		Payload: mustMarshal(map[string]interface{}{
+			"id":             c.ID,
+			"barista_name":   c.BaristaName,
+			"amount":         c.Amount,
+			"payment_method": c.PaymentMethod,
+			"outlet_id":      c.OutletID,
+			"date":           date.Format("2006-01-02"),
+		}),
+		Status: "pending",
+	})
+}
+
 func parseCashbonLimit(v string) (float64, error) {
 	return strconv.ParseFloat(strings.TrimSpace(v), 64)
 }
@@ -134,7 +158,11 @@ func (uc *CashbonUsecase) Create(c *entity.BaristaCashbon, outletID uint) (*enti
 		if err := cashbonRepo.Create(c); err != nil {
 			return err
 		}
-		return syncCashbonToCashBook(cashBookRepo, c)
+		if err := syncCashbonToCashBook(cashBookRepo, c); err != nil {
+			return err
+		}
+		// BUG-013: kasbon = piutang karyawan (DR 1106 / CR Kas).
+		return cashbonOutbox(tx, "cashbon.created", c)
 	}); err != nil {
 		return nil, err
 	}
@@ -183,7 +211,10 @@ func (uc *CashbonUsecase) Update(c *entity.BaristaCashbon, outletID uint) (*enti
 		if err := cashbonRepo.Update(existing); err != nil {
 			return err
 		}
-		return syncCashbonToCashBook(cashBookRepo, existing)
+		if err := syncCashbonToCashBook(cashBookRepo, existing); err != nil {
+			return err
+		}
+		return cashbonOutbox(tx, "cashbon.updated", existing)
 	}); err != nil {
 		return nil, err
 	}
@@ -203,6 +234,10 @@ func (uc *CashbonUsecase) Delete(id uint, outletID uint) error {
 	return uc.db.Transaction(func(tx *gorm.DB) error {
 		cashbonRepo := postgres.NewBaristaCashbonRepository(tx)
 		cashBookRepo := postgres.NewCashBookRepository(tx)
+		// Emit void sebelum baris dihapus (payload memakai data existing).
+		if err := cashbonOutbox(tx, "cashbon.deleted", existing); err != nil {
+			return err
+		}
 		if err := cashbonRepo.Delete(id, outletID); err != nil {
 			return err
 		}

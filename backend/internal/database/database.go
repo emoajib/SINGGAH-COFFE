@@ -426,6 +426,8 @@ func Connect(cfg config.Config) *gorm.DB {
 	// Pastikan akun Bank/QRIS (1104), Utang Jangka Panjang (2201), dan Beban Pemeliharaan Peralatan (5206) tersedia.
 	requiredPSAKAccounts := []models.PSAKAccount{
 		{Code: "1104", Name: "Bank / QRIS", Type: "asset", NormalBalance: "debit", Level: 3, IsActive: true, OutletID: 1},
+		// BUG-013: piutang karyawan untuk kasbon barista.
+		{Code: "1106", Name: "Piutang Karyawan", Type: "asset", NormalBalance: "debit", Level: 3, IsActive: true, OutletID: 1},
 		{Code: "2201", Name: "Utang Jangka Panjang", Type: "liability", NormalBalance: "credit", Level: 3, IsActive: true, OutletID: 1},
 		{Code: "5206", Name: "Beban Pemeliharaan Peralatan", Type: "expense", NormalBalance: "debit", Level: 3, IsActive: true, OutletID: 1},
 	}

@@ -199,3 +199,35 @@ func TestCashbonOutstanding(t *testing.T) {
 	assert.Equal(t, 40000.0, cashbonOutstanding(entity.BaristaCashbon{Amount: 100000, RemainingBalance: 40000, Status: "partial"}))
 	assert.Equal(t, 0.0, cashbonOutstanding(entity.BaristaCashbon{Amount: 100000, RemainingBalance: 0, Status: "settled"}))
 }
+
+// BUG-013: pembuatan kasbon harus mengirim event outbox PSAK (piutang karyawan).
+func TestCashbonUsecase_CreateWritesPSAKOutbox(t *testing.T) {
+	db := setupCashbonTestDB(t)
+	uc := NewCashbonUsecase(db)
+
+	c, err := uc.Create(&entity.BaristaCashbon{
+		BaristaName: "Rio", Amount: 50000, PaymentMethod: "Cash", Reason: "Darurat",
+	}, 1)
+	require.NoError(t, err)
+
+	var ob models.PSAKEventOutbox
+	require.NoError(t, db.Where("event_type = ? AND reference_id = ?", "cashbon.created", c.ID).First(&ob).Error)
+	assert.Equal(t, "cashbon", ob.ReferenceType)
+	assert.Equal(t, "pending", ob.Status)
+}
+
+// BUG-013: penghapusan kasbon harus mengirim event void.
+func TestCashbonUsecase_DeleteWritesPSAKOutbox(t *testing.T) {
+	db := setupCashbonTestDB(t)
+	uc := NewCashbonUsecase(db)
+
+	c, err := uc.Create(&entity.BaristaCashbon{
+		BaristaName: "Rio", Amount: 20000, PaymentMethod: "Cash",
+	}, 1)
+	require.NoError(t, err)
+	require.NoError(t, uc.Delete(c.ID, 1))
+
+	var ob models.PSAKEventOutbox
+	require.NoError(t, db.Where("event_type = ? AND reference_id = ?", "cashbon.deleted", c.ID).First(&ob).Error)
+	assert.Equal(t, "cashbon", ob.ReferenceType)
+}

@@ -55,6 +55,39 @@ type ExpenseEventPayload struct {
 	Date          string  `json:"date"`
 }
 
+// CashbonEventPayload is the JSON structure for cashbon.* events (BUG-013).
+// Kasbon adalah piutang karyawan: kas keluar saat diberikan, dan lunas saat
+// dipotong dari bagi hasil.
+type CashbonEventPayload struct {
+	ID            uint    `json:"id"`
+	BaristaName   string  `json:"barista_name"`
+	Amount        float64 `json:"amount"`
+	PaymentMethod string  `json:"payment_method"`
+	OutletID      uint    `json:"outlet_id"`
+	Date          string  `json:"date"`
+}
+
+// CashbonSettlementPayload adalah bagian kasbon yang dipotong dari bagi hasil.
+// Reference-nya adalah ID baris Expense pembayaran (unik per siklus bayar),
+// sehingga event tetap idempoten walau periode dibayar ulang.
+type CashbonSettlementPayload struct {
+	ExpenseID   uint    `json:"expense_id"`
+	CashbonID   uint    `json:"cashbon_id"`
+	BaristaName string  `json:"barista_name"`
+	Amount      float64 `json:"amount"`
+	OutletID    uint    `json:"outlet_id"`
+	Date        string  `json:"date"`
+}
+
+// OwnerPayoutPayload adalah pembayaran bagian owner pada bagi hasil.
+type OwnerPayoutPayload struct {
+	CashBookID  uint    `json:"cash_book_id"`
+	PeriodID    uint    `json:"period_id"`
+	Amount      float64 `json:"amount"`
+	OutletID    uint    `json:"outlet_id"`
+	Date        string  `json:"date"`
+}
+
 // expenseCategoryToAccount maps expense categories to PSAK account codes.
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 var expenseCategoryToAccount = map[string]string{
@@ -102,6 +135,20 @@ func (h *JournalEventHandler) ProcessEvent(event *entity.EventOutbox) error {
 		return h.handleExpenseUpdated(event)
 	case "expense.deleted":
 		return h.handleExpenseDeleted(event)
+	case "cashbon.created":
+		return h.handleCashbonCreated(event)
+	case "cashbon.updated":
+		return h.handleCashbonUpdated(event)
+	case "cashbon.deleted":
+		return h.handleCashbonDeleted(event)
+	case "cashbon.settled":
+		return h.handleCashbonSettled(event)
+	case "cashbon.settlement_voided":
+		return h.handleCashbonSettlementVoided(event)
+	case "profit_sharing.owner_paid":
+		return h.handleOwnerPayout(event)
+	case "profit_sharing.owner_void":
+		return h.handleOwnerPayoutVoided(event)
 	case "investor.capital_in":
 		return h.handleInvestorCapitalIn(event)
 	case "investor.loan_in":
@@ -139,6 +186,9 @@ func parseEventTime(raw string) time.Time {
 		return t
 	}
 	if t, err := time.ParseInLocation("2006-01-02 15:04:05", raw, time.Local); err == nil {
+		return t
+	}
+	if t, err := time.ParseInLocation("2006-01-02", raw, time.Local); err == nil {
 		return t
 	}
 	return time.Now()
@@ -409,6 +459,215 @@ func (h *JournalEventHandler) handleExpenseDeleted(event *entity.EventOutbox) er
 	return h.voidOriginalEntry(event, "expense", payload.ID, fmt.Sprintf("VOID (delete) Expense: %s", payload.Title))
 }
 
+// ─── Cashbon & Profit-Sharing Payout Handlers (BUG-013) ─────────────────────
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+
+// handleCashbonCreated mencatat kasbon sebagai piutang karyawan:
+//
+//	DR 1106 Piutang Karyawan (amount)
+//	CR 1101 Kas / 1104 Bank (amount)
+func (h *JournalEventHandler) handleCashbonCreated(event *entity.EventOutbox) error {
+	var payload CashbonEventPayload
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		return fmt.Errorf("unmarshal cashbon payload: %w", err)
+	}
+	return h.postCashbonJournal(event, payload, "")
+}
+
+func (h *JournalEventHandler) postCashbonJournal(event *entity.EventOutbox, payload CashbonEventPayload, suffix string) error {
+	if payload.Amount <= 0 {
+		return nil
+	}
+	creditCode := "1101" // Kas
+	switch payload.PaymentMethod {
+	case "Transfer", "QRIS", "Bank":
+		creditCode = "1104"
+	}
+	accounts, err := h.lookupAccounts(payload.OutletID, "1106", creditCode)
+	if err != nil {
+		return fmt.Errorf("lookup accounts: %w", err)
+	}
+	entryNumber, err := h.journalRepo.GetNextEntryNumber(payload.OutletID)
+	if err != nil {
+		return fmt.Errorf("get entry number: %w", err)
+	}
+	sourceID := payload.ID
+	desc := fmt.Sprintf("Kasbon Barista: %s", payload.BaristaName)
+	items := []entity.JournalEntryItem{
+		{
+			AccountID:   accounts["1106"].ID,
+			AccountCode: accounts["1106"].Code,
+			AccountName: accounts["1106"].Name,
+			Debit:       toIDR(payload.Amount),
+			Description: desc,
+			OutletID:    payload.OutletID,
+		},
+		{
+			AccountID:   accounts[creditCode].ID,
+			AccountCode: accounts[creditCode].Code,
+			AccountName: accounts[creditCode].Name,
+			Credit:      toIDR(payload.Amount),
+			Description: desc,
+			OutletID:    payload.OutletID,
+		},
+	}
+	entry := &entity.JournalEntry{
+		EntryNumber: entryNumber,
+		Date:        parseEventTime(payload.Date),
+		Description: desc,
+		SourceType:  "cashbon",
+		SourceID:    &sourceID,
+		Status:      "posted",
+		OutletID:    payload.OutletID,
+	}
+	return h.postJournal(event, entry, items, suffix)
+}
+
+// handleCashbonUpdated membatalkan jurnal kasbon lama lalu membuat yang baru.
+func (h *JournalEventHandler) handleCashbonUpdated(event *entity.EventOutbox) error {
+	var payload CashbonEventPayload
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		return fmt.Errorf("unmarshal cashbon payload: %w", err)
+	}
+	if err := h.voidOriginalEntry(event, "cashbon", payload.ID, fmt.Sprintf("VOID (update) Kasbon: %s", payload.BaristaName)); err != nil {
+		return fmt.Errorf("void original cashbon entry: %w", err)
+	}
+	return h.postCashbonJournal(event, payload, ":new")
+}
+
+// handleCashbonDeleted membatalkan jurnal kasbon yang dihapus.
+func (h *JournalEventHandler) handleCashbonDeleted(event *entity.EventOutbox) error {
+	var payload CashbonEventPayload
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		return fmt.Errorf("unmarshal cashbon payload: %w", err)
+	}
+	return h.voidOriginalEntry(event, "cashbon", payload.ID, fmt.Sprintf("VOID (delete) Kasbon: %s", payload.BaristaName))
+}
+
+// handleCashbonSettled mencatat kasbon yang dipotong dari bagi hasil:
+//
+//	DR 5202 Beban Gaji (amount)
+//	CR 1106 Piutang Karyawan (amount)
+func (h *JournalEventHandler) handleCashbonSettled(event *entity.EventOutbox) error {
+	var payload CashbonSettlementPayload
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		return fmt.Errorf("unmarshal cashbon settlement payload: %w", err)
+	}
+	if payload.Amount <= 0 {
+		return nil
+	}
+	accounts, err := h.lookupAccounts(payload.OutletID, "5202", "1106")
+	if err != nil {
+		return fmt.Errorf("lookup accounts: %w", err)
+	}
+	entryNumber, err := h.journalRepo.GetNextEntryNumber(payload.OutletID)
+	if err != nil {
+		return fmt.Errorf("get entry number: %w", err)
+	}
+	sourceID := payload.ExpenseID
+	desc := fmt.Sprintf("Potong kasbon %s dari bagi hasil", payload.BaristaName)
+	items := []entity.JournalEntryItem{
+		{
+			AccountID:   accounts["5202"].ID,
+			AccountCode: accounts["5202"].Code,
+			AccountName: accounts["5202"].Name,
+			Debit:       toIDR(payload.Amount),
+			Description: desc,
+			OutletID:    payload.OutletID,
+		},
+		{
+			AccountID:   accounts["1106"].ID,
+			AccountCode: accounts["1106"].Code,
+			AccountName: accounts["1106"].Name,
+			Credit:      toIDR(payload.Amount),
+			Description: desc,
+			OutletID:    payload.OutletID,
+		},
+	}
+	entry := &entity.JournalEntry{
+		EntryNumber: entryNumber,
+		Date:        parseEventTime(payload.Date),
+		Description: desc,
+		SourceType:  "cashbon_settlement",
+		SourceID:    &sourceID,
+		Status:      "posted",
+		OutletID:    payload.OutletID,
+	}
+	return h.postJournal(event, entry, items, "")
+}
+
+// handleCashbonSettlementVoided membatalkan jurnal potongan kasbon.
+func (h *JournalEventHandler) handleCashbonSettlementVoided(event *entity.EventOutbox) error {
+	var payload CashbonSettlementPayload
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		return fmt.Errorf("unmarshal cashbon settlement payload: %w", err)
+	}
+	return h.voidOriginalEntry(event, "cashbon_settlement", payload.ExpenseID,
+		fmt.Sprintf("VOID (recalculate) Potong kasbon: %s", payload.BaristaName))
+}
+
+// handleOwnerPayout mencatat pembayaran bagian owner sebagai prive:
+//
+//	DR 3103 Prive (amount)
+//	CR 1101 Kas (amount)
+func (h *JournalEventHandler) handleOwnerPayout(event *entity.EventOutbox) error {
+	var payload OwnerPayoutPayload
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		return fmt.Errorf("unmarshal owner payout payload: %w", err)
+	}
+	if payload.Amount <= 0 {
+		return nil
+	}
+	accounts, err := h.lookupAccounts(payload.OutletID, "3103", "1101")
+	if err != nil {
+		return fmt.Errorf("lookup accounts: %w", err)
+	}
+	entryNumber, err := h.journalRepo.GetNextEntryNumber(payload.OutletID)
+	if err != nil {
+		return fmt.Errorf("get entry number: %w", err)
+	}
+	sourceID := payload.CashBookID
+	desc := fmt.Sprintf("Bagi hasil owner periode #%d", payload.PeriodID)
+	items := []entity.JournalEntryItem{
+		{
+			AccountID:   accounts["3103"].ID,
+			AccountCode: accounts["3103"].Code,
+			AccountName: accounts["3103"].Name,
+			Debit:       toIDR(payload.Amount),
+			Description: desc,
+			OutletID:    payload.OutletID,
+		},
+		{
+			AccountID:   accounts["1101"].ID,
+			AccountCode: accounts["1101"].Code,
+			AccountName: accounts["1101"].Name,
+			Credit:      toIDR(payload.Amount),
+			Description: desc,
+			OutletID:    payload.OutletID,
+		},
+	}
+	entry := &entity.JournalEntry{
+		EntryNumber: entryNumber,
+		Date:        parseEventTime(payload.Date),
+		Description: desc,
+		SourceType:  "profit_sharing_owner",
+		SourceID:    &sourceID,
+		Status:      "posted",
+		OutletID:    payload.OutletID,
+	}
+	return h.postJournal(event, entry, items, "")
+}
+
+// handleOwnerPayoutVoided membatalkan jurnal pembayaran owner.
+func (h *JournalEventHandler) handleOwnerPayoutVoided(event *entity.EventOutbox) error {
+	var payload OwnerPayoutPayload
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		return fmt.Errorf("unmarshal owner payout payload: %w", err)
+	}
+	return h.voidOriginalEntry(event, "profit_sharing_owner", payload.CashBookID,
+		fmt.Sprintf("VOID (recalculate) Bagi hasil owner periode #%d", payload.PeriodID))
+}
+
 // lookupAccounts fetches multiple accounts by code, returning a map keyed by code.
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 func (h *JournalEventHandler) lookupAccounts(outletID uint, codes ...string) (map[string]*entity.Account, error) {
@@ -443,6 +702,16 @@ func (h *JournalEventHandler) lookupAccounts(outletID uint, codes ...string) (ma
 				}
 			} else if code == "3103" { // Fallback to Modal Usaha
 				if fallback, fbErr := h.accountRepo.FindByCode("3101", outletID); fbErr == nil {
+					result[code] = fallback
+					continue
+				}
+			} else if code == "1106" { // BUG-013: Piutang Karyawan → Piutang Usaha
+				if fallback, fbErr := h.accountRepo.FindByCode("1102", outletID); fbErr == nil {
+					result[code] = fallback
+					continue
+				}
+			} else if code == "5202" { // Beban Gaji → Beban Operasional
+				if fallback, fbErr := h.accountRepo.FindByCode("5201", outletID); fbErr == nil {
 					result[code] = fallback
 					continue
 				}

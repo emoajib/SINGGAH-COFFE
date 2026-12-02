@@ -232,6 +232,8 @@ type CashBookRepository interface {
 	// Vetted by AI - Manual Review Required by Senior Engineer/Manager
 	GetOperationalTotalsRange(start, end string, outletID ...uint) (income float64, expense float64, err error)
 	ExistsByReference(ref string, outletID ...uint) (bool, error)
+	// FindIDByReference mengembalikan ID entri Buku Kas pertama dengan reference tertentu.
+	FindIDByReference(ref string, outletID ...uint) (uint, error)
 	DeleteByReference(ref string, outletID ...uint) (int64, error)
 	ExistsByProfitSharingPeriod(periodID uint, outletID ...uint) (bool, error)
 	DeleteByProfitSharingPeriod(periodID uint, outletID ...uint) (int64, error)

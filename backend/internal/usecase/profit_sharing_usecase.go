@@ -727,6 +727,89 @@ func settlePeriodCashbons(tx *gorm.DB, periodID uint, people []entity.ProfitShar
 	return nil
 }
 
+// emitOwnerPayout membuat event outbox PSAK untuk pembayaran bagian owner
+// (DR Prive / CR Kas). reference_id memakai ID Buku Kas agar unik per siklus
+// pembayaran, sehingga periode yang dibayar ulang tetap menghasilkan jurnal.
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func emitOwnerPayout(tx *gorm.DB, periodID uint, cb *models.CashBook) error {
+	if cb == nil || cb.Amount <= 0 {
+		return nil
+	}
+	return postgres.NewOutboxRepository(tx).Create(&entity.EventOutbox{
+		EventType:     "profit_sharing.owner_paid",
+		ReferenceType: "profit_sharing_owner",
+		ReferenceID:   cb.ID,
+		Payload: mustMarshal(map[string]interface{}{
+			"cash_book_id": cb.ID,
+			"period_id":    periodID,
+			"amount":       cb.Amount,
+			"outlet_id":    cb.OutletID,
+			"date":         cb.Date.Format("2006-01-02"),
+		}),
+		Status: "pending",
+	})
+}
+
+// voidProfitSharingJournals membatalkan jurnal pembayaran bagi hasil periode
+// yang sudah dibayar: beban gaji barista, potongan kasbon, dan pembayaran owner.
+// Dipanggil sebelum Buku Kas/Expense periode dihapus saat Recalculate/Delete.
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func (uc *ProfitSharingUsecase) voidProfitSharingJournals(tx *gorm.DB, periodID, outletID uint) error {
+	outboxRepo := postgres.NewOutboxRepository(tx)
+
+	var expenses []models.Expense
+	if err := tx.Where("outlet_id = ? AND notes = ?", outletID, fmt.Sprintf("profit_sharing_period_%d", periodID)).
+		Find(&expenses).Error; err != nil {
+		return err
+	}
+	for _, e := range expenses {
+		// Void jurnal beban gaji (DR 5202 / CR Kas).
+		if err := outboxRepo.Create(&entity.EventOutbox{
+			EventType:     "expense.deleted",
+			ReferenceType: "expense",
+			ReferenceID:   e.ID,
+			Payload: mustMarshal(map[string]interface{}{
+				"id":    e.ID,
+				"title": e.Title,
+			}),
+			Status: "pending",
+		}); err != nil {
+			return err
+		}
+		// Void jurnal potongan kasbon (bila baris ini punya potongan).
+		if err := outboxRepo.Create(&entity.EventOutbox{
+			EventType:     "cashbon.settlement_voided",
+			ReferenceType: "cashbon_settlement",
+			ReferenceID:   e.ID,
+			Payload: mustMarshal(map[string]interface{}{
+				"expense_id":   e.ID,
+				"barista_name": e.Title,
+			}),
+			Status: "pending",
+		}); err != nil {
+			return err
+		}
+	}
+
+	// Void pembayaran owner (reference terpisah).
+	ownerRef := fmt.Sprintf("profit-sharing-owner:%d", periodID)
+	if id, err := uc.cashBookRepo.FindIDByReference(ownerRef, outletID); err == nil && id > 0 {
+		if err := outboxRepo.Create(&entity.EventOutbox{
+			EventType:     "profit_sharing.owner_void",
+			ReferenceType: "profit_sharing_owner",
+			ReferenceID:   id,
+			Payload: mustMarshal(map[string]interface{}{
+				"cash_book_id": id,
+				"period_id":    periodID,
+			}),
+			Status: "pending",
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // restorePeriodCashbons mengembalikan kasbon yang dipotong oleh periode tertentu
 // ke status belum lunas sebelum periode dihitung ulang atau dihapus. Nominal
 // asli (Amount) tidak diubah; hanya RemainingBalance yang dikembalikan sebesar
@@ -1358,17 +1441,24 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 	// Load people for this period
 	people, _ := uc.profitSharingPersonRepo.GetByPeriodID(existing.ID)
 
+	outboxRepo := postgres.NewOutboxRepository(tx)
+	ownerRef := fmt.Sprintf("profit-sharing-owner:%d", existing.ID)
+
 	// If no people saved, create legacy single entry
 	if len(people) == 0 {
-		if err := tx.Create(&models.CashBook{
+		ownerCashBook := models.CashBook{
 			OutletID:    outletID[0],
 			Date:        time.Now(),
 			Method:      "Lainnya",
 			Type:        "expense",
 			Amount:      existing.KeeperAmount,
 			Description: fmt.Sprintf("Bagi hasil periode %s - %s", existing.PeriodStart.Format("02 Jan 2006"), existing.PeriodEnd.Format("02 Jan 2006")),
-			Reference:   ref,
-		}).Error; err != nil {
+			Reference:   ownerRef,
+		}
+		if err := tx.Create(&ownerCashBook).Error; err != nil {
+			return err
+		}
+		if err := emitOwnerPayout(tx, existing.ID, &ownerCashBook); err != nil {
 			return err
 		}
 	} else {
@@ -1392,15 +1482,22 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 			if p.CashbonReduction > 0 {
 				desc += fmt.Sprintf(" (Potong kasbon: Rp %.0f)", p.CashbonReduction)
 			}
-			if err := tx.Create(&models.CashBook{
+			personRef := ref
+			if p.Role != "barista" {
+				// Pembayaran owner memakai reference sendiri agar jurnalnya bisa
+				// di-void tepat saat periode dihitung ulang (BUG-013).
+				personRef = ownerRef
+			}
+			cashBookEntry := models.CashBook{
 				OutletID:    outletID[0],
 				Date:        time.Now(),
 				Method:      "Lainnya",
 				Type:        "expense",
 				Amount:      p.Amount,
 				Description: desc,
-				Reference:   ref,
-			}).Error; err != nil {
+				Reference:   personRef,
+			}
+			if err := tx.Create(&cashBookEntry).Error; err != nil {
 				return err
 			}
 
@@ -1420,6 +1517,47 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 					OutletID:      outletID[0],
 				}
 				if err := tx.Create(&expenseRecord).Error; err != nil {
+					return err
+				}
+				// BUG-013: jurnal beban gaji (DR 5202 / CR Kas) lewat outbox.
+				if err := outboxRepo.Create(&entity.EventOutbox{
+					EventType:     "expense.created",
+					ReferenceType: "expense",
+					ReferenceID:   expenseRecord.ID,
+					Payload: mustMarshal(map[string]interface{}{
+						"id":             expenseRecord.ID,
+						"title":          expenseRecord.Title,
+						"amount":         expenseRecord.Amount,
+						"category":       expenseRecord.Category,
+						"payment_method": expenseRecord.PaymentMethod,
+						"outlet_id":      expenseRecord.OutletID,
+						"date":           expenseRecord.Date.Format("2006-01-02"),
+					}),
+					Status: "pending",
+				}); err != nil {
+					return err
+				}
+				// BUG-013: potongan kasbon → DR Beban Gaji / CR Piutang Karyawan.
+				if p.CashbonReduction > 0 {
+					if err := outboxRepo.Create(&entity.EventOutbox{
+						EventType:     "cashbon.settled",
+						ReferenceType: "cashbon_settlement",
+						ReferenceID:   expenseRecord.ID,
+						Payload: mustMarshal(map[string]interface{}{
+							"expense_id":   expenseRecord.ID,
+							"barista_name": p.Name,
+							"amount":       p.CashbonReduction,
+							"outlet_id":    outletID[0],
+							"date":         expenseRecord.Date.Format("2006-01-02"),
+						}),
+						Status: "pending",
+					}); err != nil {
+						return err
+					}
+				}
+			} else {
+				// BUG-013: pembayaran owner = prive (DR 3103 / CR Kas).
+				if err := emitOwnerPayout(tx, existing.ID, &cashBookEntry); err != nil {
 					return err
 				}
 			}
@@ -1461,6 +1599,10 @@ func (uc *ProfitSharingUsecase) Recalculate(id uint, ratio float64, outletID ...
 
 	// Reverse cashbook entry jika periode sudah dibayar
 	if existing.Status == "paid" {
+		// BUG-013: batalkan jurnal pembayaran sebelum Buku Kas dihapus.
+		if err := uc.voidProfitSharingJournals(tx, existing.ID, outletID[0]); err != nil {
+			return err
+		}
 		if _, err := uc.cashBookRepo.DeleteByProfitSharingPeriod(existing.ID, outletID...); err != nil {
 			return err
 		}
@@ -1588,6 +1730,10 @@ func (uc *ProfitSharingUsecase) Delete(id uint, outletID ...uint) error {
 
 	// Reverse cashbook entry jika periode sudah dibayar
 	if existing.Status == "paid" {
+		// BUG-013: batalkan jurnal pembayaran sebelum Buku Kas dihapus.
+		if err := uc.voidProfitSharingJournals(uc.db, existing.ID, outletID[0]); err != nil {
+			return err
+		}
 		uc.cashBookRepo.DeleteByProfitSharingPeriod(existing.ID, outletID...)
 	}
 

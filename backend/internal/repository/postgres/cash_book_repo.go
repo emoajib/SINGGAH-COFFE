@@ -191,9 +191,29 @@ func (r *cashBookRepository) DeleteByReference(ref string, outletID ...uint) (in
 	return res.RowsAffected, res.Error
 }
 
+// profitSharingRefs mengembalikan seluruh reference Buku Kas milik satu periode
+// bagi hasil. Owner memakai reference terpisah (profit-sharing-owner) agar
+// jurnal pembayaran owner dapat di-void secara tepat (BUG-013).
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func profitSharingRefs(periodID uint) []string {
+	return []string{
+		fmt.Sprintf("profit-sharing:%d", periodID),
+		fmt.Sprintf("profit-sharing-owner:%d", periodID),
+	}
+}
+
+func (r *cashBookRepository) FindIDByReference(ref string, outletID ...uint) (uint, error) {
+	var m models.CashBook
+	tx := r.db.Where("reference = ?", ref)
+	tx = scopeOutlet(tx, "cash_books", outletID...)
+	if err := tx.Order("id asc").First(&m).Error; err != nil {
+		return 0, err
+	}
+	return m.ID, nil
+}
+
 func (r *cashBookRepository) ExistsByProfitSharingPeriod(periodID uint, outletID ...uint) (bool, error) {
-	ref := fmt.Sprintf("profit-sharing:%d", periodID)
-	tx := r.db.Model(&models.CashBook{}).Where("reference = ?", ref)
+	tx := r.db.Model(&models.CashBook{}).Where("reference IN ?", profitSharingRefs(periodID))
 	tx = scopeOutlet(tx, "cash_books", outletID...)
 	var count int64
 	if err := tx.Count(&count).Error; err != nil {
@@ -206,8 +226,7 @@ func (r *cashBookRepository) ExistsByProfitSharingPeriod(periodID uint, outletID
 // Sama seperti DeleteByReference: harus Unscoped agar unique index tidak terblokir.
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 func (r *cashBookRepository) DeleteByProfitSharingPeriod(periodID uint, outletID ...uint) (int64, error) {
-	ref := fmt.Sprintf("profit-sharing:%d", periodID)
-	tx := r.db.Unscoped().Where("reference = ?", ref)
+	tx := r.db.Unscoped().Where("reference IN ?", profitSharingRefs(periodID))
 	tx = scopeOutlet(tx, "cash_books", outletID...)
 	res := tx.Delete(&models.CashBook{})
 	return res.RowsAffected, res.Error
