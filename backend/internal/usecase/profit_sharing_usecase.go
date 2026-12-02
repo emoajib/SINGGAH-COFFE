@@ -50,6 +50,7 @@ type ProfitSharingUsecase struct {
 	cashbonRepo             repository.BaristaCashbonRepository
 	shiftConfigRepo         repository.ShiftConfigRepository
 	attendanceRepo          repository.AttendanceRepository
+	baristaRepo             repository.BaristaRepository
 }
 
 func NewProfitSharingUsecase(db *gorm.DB) *ProfitSharingUsecase {
@@ -64,6 +65,7 @@ func NewProfitSharingUsecase(db *gorm.DB) *ProfitSharingUsecase {
 		cashbonRepo:             postgres.NewBaristaCashbonRepository(db),
 		shiftConfigRepo:         postgres.NewShiftConfigRepository(db),
 		attendanceRepo:          postgres.NewAttendanceRepository(db),
+		baristaRepo:             postgres.NewBaristaRepository(db),
 	}
 }
 
@@ -72,10 +74,20 @@ func NewProfitSharingUsecase(db *gorm.DB) *ProfitSharingUsecase {
 // (JSON array, diatur di Settings oleh owner); fallback ke default bawaan.
 // B5: kategori biaya dapat diatur owner tanpa ubah kode.
 func (uc *ProfitSharingUsecase) sharingExcluded() []string {
-	if s, err := uc.settingRepo.FindByKey("sharing_excluded_categories"); err == nil && s.Value != "" {
-		var cats []string
-		if err := json.Unmarshal([]byte(s.Value), &cats); err == nil && len(cats) > 0 {
-			return cats
+	return sharingExcludedCategories(uc.settingRepo)
+}
+
+// sharingExcludedCategories mengembalikan kategori beban yang TIDAK memotong
+// dasar bagi hasil. Dipakai bersama oleh perhitungan bagi hasil dan penutupan
+// shift agar keduanya memakai definisi beban yang sama (BUG-016).
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func sharingExcludedCategories(settingRepo repository.SettingRepository) []string {
+	if settingRepo != nil {
+		if s, err := settingRepo.FindByKey("sharing_excluded_categories"); err == nil && s.Value != "" {
+			var cats []string
+			if err := json.Unmarshal([]byte(s.Value), &cats); err == nil && len(cats) > 0 {
+				return cats
+			}
 		}
 	}
 	return alwaysExcludedFromSharing
@@ -870,7 +882,9 @@ func cashbonOutstanding(cb entity.BaristaCashbon) float64 {
 // pencocokan nama secara case-insensitive dan whitespace-trimmed.
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 func matchesBarista(cb entity.BaristaCashbon, person entity.ProfitSharingPerson) bool {
-	if cb.PersonID > 0 && person.ID > 0 && cb.PersonID == person.ID {
+	// BUG-017: PersonID (PK baristas) adalah tautan stabil, nama hanya fallback.
+	// Jeda nama yang diubah tidak memutus tautan kasbon historis.
+	if cb.PersonID > 0 && person.PersonID > 0 && cb.PersonID == person.PersonID {
 		return true
 	}
 	cbName := strings.TrimSpace(cb.BaristaName)
@@ -1122,12 +1136,20 @@ func (uc *ProfitSharingUsecase) computeAndPersistDraft(start, end string, outlet
 			return nil, nil, nil, nil, err
 		}
 		for i := range people {
+			// BUG-017: resolve PersonID dari nama barista agar tautan stabil
+			// meski nama barista diubah nanti.
+			if people[i].Role == "barista" && people[i].PersonID == 0 {
+				if b, err := uc.baristaRepo.FindByName(outletID, people[i].Name); err == nil {
+					people[i].PersonID = b.ID
+				}
+			}
 			shiftIDsJSON, _ := json.Marshal(people[i].ShiftIDs)
 			shiftNamesJSON, _ := json.Marshal(people[i].ShiftNames)
 			shiftPoolPctsJSON, _ := json.Marshal(people[i].ShiftPoolPcts)
 
 			m := models.ProfitSharingPerson{
 				PeriodID:         people[i].PeriodID,
+				PersonID:         people[i].PersonID,
 				Name:             people[i].Name,
 				Role:             people[i].Role,
 				SharePct:         people[i].SharePct,

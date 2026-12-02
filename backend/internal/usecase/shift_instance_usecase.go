@@ -20,6 +20,7 @@ type ShiftInstanceUsecase struct {
 	period   repository.ProfitSharingPeriodRepository
 	expenses repository.ExpenseRepository
 	cashbons repository.BaristaCashbonRepository
+	settings repository.SettingRepository
 	audit    *AuditWriter
 }
 
@@ -31,6 +32,7 @@ func NewShiftInstanceUsecase(db *gorm.DB) *ShiftInstanceUsecase {
 		period:  postgres.NewProfitSharingPeriodRepository(db),
 		expenses: postgres.NewExpenseRepository(db),
 		cashbons: postgres.NewBaristaCashbonRepository(db),
+		settings: postgres.NewSettingRepository(db),
 		audit:   NewAuditWriter(db),
 	}
 }

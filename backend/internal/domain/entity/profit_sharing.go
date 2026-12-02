@@ -73,6 +73,7 @@ type ShiftConfig struct {
 type ProfitSharingPerson struct {
 	ID               uint             `json:"id"`
 	PeriodID         uint             `json:"period_id"`
+	PersonID         uint             `json:"person_id"`             // BUG-017: ID barista di tabel baristas (PK), untuk tautan stabil saat nama diubah
 	Name             string           `json:"name"`
 	Role             string           `json:"role"`
 	SharePct         float64          `json:"share_pct"`

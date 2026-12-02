@@ -204,7 +204,7 @@ func TestMatchesBarista(t *testing.T) {
 
 	// Case 3: Matching by PersonID > 0 -> MUST MATCH
 	cbWithID := entity.BaristaCashbon{ID: 3, BaristaName: "Rio", PersonID: 10, Amount: 100000}
-	pWithID := entity.ProfitSharingPerson{ID: 10, Name: "Rio B", Role: "barista"}
+	pWithID := entity.ProfitSharingPerson{ID: 99, PersonID: 10, Name: "Rio B", Role: "barista"}
 	if !matchesBarista(cbWithID, pWithID) {
 		t.Errorf("expected matchesBarista to return true when PersonID matches and > 0")
 	}

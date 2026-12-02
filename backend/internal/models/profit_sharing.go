@@ -70,6 +70,7 @@ type ProfitSharingPerson struct {
 	UpdatedAt        time.Time      `json:"updated_at"`
 	DeletedAt        gorm.DeletedAt `gorm:"index" json:"-"`
 	PeriodID         uint           `json:"period_id" gorm:"index"`
+	PersonID         uint           `json:"person_id" gorm:"index"` // BUG-017: ID barista di tabel baristas (PK), untuk tautan stabil saat nama diubah
 	Name             string         `json:"name"`
 	Role             string         `json:"role"` // owner, barista
 	SharePct         float64        `json:"share_pct"`

@@ -37,10 +37,31 @@ func (uc *ShiftInstanceUsecase) Close(id, outletID uint, basisType string, owner
 		cogs += p.TotalCogs
 	}
 	langsung, _ := uc.expenses.SumByShiftInstance(s.ID, outletID)
+
+	// BUG-016: selaraskan beban shift dengan alokasi bagi hasil.
+	// Profit sharing mengalokasikan TOTAL beban (yang memotong bagi hasil) ke
+	// tiap shift proporsional terhadap revenue shift — bukan hanya biaya yang
+	// bertanda shift_instance_id. Tanpa ini, angka owner/pool di penutupan
+	// shift berbeda dengan angka final di Bagi Hasil untuk periode yang sama.
+	// Beban periode yang dikecualikan (Operasional, Marketing, dst.) tidak
+	// dihitung, memakai daftar yang sama dengan profit sharing.
+	dayRevenue, _ := uc.period.GetTotalRevenue(tgl, tgl, outletID)
+	dayExpenses, _ := uc.period.GetTotalExpensesExcluding(tgl, tgl, sharingExcludedCategories(uc.settings), outletID)
+	biayaAlokasi := 0.0
+	if dayRevenue > 0 && dayExpenses > 0 {
+		biayaAlokasi = roundIDR(dayExpenses * rev / dayRevenue)
+	}
+	biayaDasar := biayaAlokasi
+	if biayaDasar <= 0 {
+		// Fallback: bila revenue shift 0 (mis. shift sepi) tetap pakai biaya
+		// langsung yang benar-benar tercatat pada shift ini.
+		biayaDasar = langsung
+	}
+
 	labaKotor := rev - cogs
 	dasar := labaKotor
 	if basisType == "net" {
-		dasar = labaKotor - langsung
+		dasar = labaKotor - biayaDasar
 		if dasar < 0 {
 			dasar = labaKotor
 		}
@@ -51,6 +72,7 @@ func (uc *ShiftInstanceUsecase) Close(id, outletID uint, basisType string, owner
 	s.Revenue = rev
 	s.HPP = cogs
 	s.BiayaLangsung = langsung
+	s.BiayaAlokasi = biayaAlokasi
 	s.DasarBagiHasil = dasar
 	s.OwnerShare = roundIDR(dasar * ownerPct / 100)
 	s.PoolBarista = dasar - s.OwnerShare

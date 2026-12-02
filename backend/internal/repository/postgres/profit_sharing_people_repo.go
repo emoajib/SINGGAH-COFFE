@@ -111,6 +111,7 @@ func toDomainPerson(m *models.ProfitSharingPerson) entity.ProfitSharingPerson {
 	return entity.ProfitSharingPerson{
 		ID:               m.ID,
 		PeriodID:         m.PeriodID,
+		PersonID:         m.PersonID, // BUG-017: tautan stabil ke baristas table
 		Name:             m.Name,
 		Role:             m.Role,
 		SharePct:         m.SharePct,
@@ -139,6 +140,7 @@ func toModelPerson(p entity.ProfitSharingPerson) *models.ProfitSharingPerson {
 	return &models.ProfitSharingPerson{
 		ID:               p.ID,
 		PeriodID:         p.PeriodID,
+		PersonID:         p.PersonID, // BUG-017
 		Name:             p.Name,
 		Role:             p.Role,
 		SharePct:         p.SharePct,
