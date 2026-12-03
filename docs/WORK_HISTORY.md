@@ -114,6 +114,7 @@ Wajib diperbarui setiap kali menyelesaikan satu item (fix/feature) sebelum commi
 | Regression test | `TestPeopleByPeriodQuery_HasNoOutletFilter`, `TestIsValidPeriodEnd` |
 | Hasil produksi | 1 jurnal terbentuk: `BACKFILL-20260930-001` (periode #49, outlet 1). Periode #1, #10, #19 tidak dibuatkan jurnal karena `keeper_amount = owner_amount = 0` dan `amount` people = 0 (tidak ada uang untuk dijurnal) — perilaku benar, bukan bug |
 | Catatan | Periode #19 memiliki `period_end = 0000-00-00`; sekarang dilewati oleh `isValidPeriodEnd` agar tidak pernah membuat jurnal bertanggal nol |
+| Temuan lanjutan | Periode #1, #10, #19 ternyata **soft-deleted** (`deleted_at` terisi) → BUG-025: backfill tidak memfilter `deleted_at IS NULL`. Fix `8504ce6` + `TestBackfillQueries_ExcludeSoftDeleted` |
 
 ### Guardrail tambahan
 
