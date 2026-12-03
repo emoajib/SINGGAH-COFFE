@@ -181,8 +181,31 @@ Guardrail baru:
 26. **Satu definisi scope outlet**: setiap query baru (GORM maupun RAW) wajib memakai `scopeOutlet()` / `outletWhere()`. Jangan menulis `outlet_id = ?` sendiri.
 27. **Satu definisi periode**: semua blok dalam satu layar dashboard wajib menerima `start`/`end` yang sama. Query tanpa filter tanggal hanya boleh untuk data referensi (mis. daftar produk), bukan agregat penjualan.
 28. **Jangan percaya label UI**: kalau label menulis "today"/"periode", buktikan dengan test bahwa query-nya memang memakai tanggal.
+29. **Reference Buku Kas wajib unik per entri**: setiap INSERT ke `cash_books` dalam satu transaksi/batch wajib pakai reference unik (mis. `profit-sharing:<id>:person:<personID>`), dan harus lewat `CreateIfAbsentTx`/`CreateIfAbsent` (ON DUPLICATE KEY) — jangan `tx.Create` langsung yang menghasilkan Error 1062.
+30. **Periode legacy (outlet_id = 0) tidak boleh ditolak seketika**: aksi mutasi (Finalize/MarkAsPaid/Recalculate/Delete) harus diadopsi ke outlet aktif; operasi baca boleh membaca periode legacy dari outlet mana pun.
 
----
+## Rekonsiliasi Buku Kas & Periode Bagi Hasil (BUG-031 / BUG-032) — 2026-12-04
+
+Gejala yang dilaporkan owner di halaman Bagi Hasil:
+
+| Blok | Gejala | Sumber (sebelum fix) |
+|------|--------|----------------------|
+| Proses Bagi Hasil | Error 1062 Duplicate entry 'profit-sharing:53' | MarkAsPaid buat entri per barista dengan reference yang sama, unique index `ux_cash_books_reference` menolak entri ke-2+ |
+| Hapus / proses periode | "tidak punya akses ke periode ini" | Periode legacy `outlet_id = 0` ditolak oleh pengecekan `period.OutletID != outletID[0]` |
+
+Root cause:
+
+1. **BUG-031** — `MarkAsPaid` loop tiap orang dengan `Reference: ref` (sama untuk semua), yang melanggar unique index `ux_cash_books_reference` bila >1 orang.
+2. **BUG-032** — Semua aksi periode menolak `period.OutletID != outletID[0]`, sehingga periode legacy (`outlet_id = 0`, dibuat sebelum scope outlet berlaku) tidak dapat diproses/dihapus.
+
+Perbaikan:
+
+- Setiap barista pakai reference unik `profit-sharing:<id>:person:<personID>`; owner tetap `profit-sharing-owner:<id>` (BUG-013). Insert lewat `CreateIfAbsentTx` (ON DUPLICATE KEY) dalam transaction → idempoten, tidak pernah Error 1062.
+- Tambah helper `resolvePeriodOutlet()` dan `periodReadableBy()`: periode legacy diadopsi ke outlet aktif saat mutasi, readable dari outlet mana pun untuk baca; owner global (0) pakai outlet periode; periode milik outlet lain ditolak.
+
+Guardrail baru: lihat nomor 29–30 di atas.
+
+--- 
 
 ## Pelajaran / Guardrail Umum (jangan diulang)
 
