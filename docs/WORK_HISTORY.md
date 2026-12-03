@@ -103,6 +103,27 @@ Wajib diperbarui setiap kali menyelesaikan satu item (fix/feature) sebelum commi
 
 ---
 
+---
+
+## Backfill PSAK Historis (BUG-013b) — Produksi
+
+| Item | Detail |
+|------|--------|
+| Perintah | `./backfill-linux --periods --dry-run` lalu `./backfill-linux --periods` |
+| Fix | `4ac96c5` — hapus `AND outlet_id = ?` pada query `profit_sharing_people` (kolom tidak ada → Error 1054) |
+| Regression test | `TestPeopleByPeriodQuery_HasNoOutletFilter`, `TestIsValidPeriodEnd` |
+| Hasil produksi | 1 jurnal terbentuk: `BACKFILL-20260930-001` (periode #49, outlet 1). Periode #1, #10, #19 tidak dibuatkan jurnal karena `keeper_amount = owner_amount = 0` dan `amount` people = 0 (tidak ada uang untuk dijurnal) — perilaku benar, bukan bug |
+| Catatan | Periode #19 memiliki `period_end = 0000-00-00`; sekarang dilewati oleh `isValidPeriodEnd` agar tidak pernah membuat jurnal bertanggal nol |
+
+### Guardrail tambahan
+
+13. **Skema tabel sebelum query backfill**: verifikasi nama kolom (`SHOW COLUMNS FROM ...`) — `profit_sharing_people` TIDAK punya `outlet_id`; scope outlet hanya di `profit_sharing_periods.outlet_id`.
+14. **Backfill wajib punya jalur alternatif tanpa fork**: shared hosting bisa menolak `fork()` bahkan untuk `date`/`php`. Jika binary Go tidak bisa dieksekusi, tunggu resource pulih, lalu jalankan per satu outlet (`--outlet-id`) atau jalankan SQL `INSERT ... SELECT` idempoten via klien MySQL.
+15. **Periode tanpa nominal bukan bug**: periode bagi hasil dengan semua `amount = 0` memang tidak menghasilkan jurnal; jangan paksa insert jurnal bernilai nol.
+16. **Pagination backfill**: hitung baris yang di-*scan* (`scanned`), bukan yang berhasil di-insert (`processed`), agar batch berisi data duplikat tidak menghentikan proses lebih awal.
+
+---
+
 ## Pelajaran / Guardrail Umum (jangan diulang)
 
 1. **JOIN + ORDER BY**: selalu kualifikasi kolom (`table.column`) saat query JOIN; `id` sering ambigu.
