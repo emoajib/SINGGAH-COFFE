@@ -69,6 +69,51 @@ func NewProfitSharingUsecase(db *gorm.DB) *ProfitSharingUsecase {
 	}
 }
 
+// resolvePeriodOutlet memvalidasi akses ke satu periode bagi hasil dan
+// mengembalikan outlet efektif untuk perhitungan/penulisan.
+//
+// BUG-032: periode yang dibuat sebelum scope outlet berlaku tersimpan dengan
+// outlet_id = 0. Dulu setiap aksi (hapus/proses) menolaknya sebagai
+// "tidak punya akses ke periode ini", sehingga periode itu mustahil
+// dibersihkan. Sekarang periode legacy diadopsi ke outlet yang sedang aktif
+// begitu ada aksi, sehingga data lama ikut terhitung di laporan outlet.
+//
+// Aturan:
+//   - requested = 0 (owner global multi-outlet) → pakai outlet milik periode.
+//   - outlet periode = requested → boleh.
+//   - outlet periode = 0 (legacy) → adopsi ke requested.
+//   - selain itu → unauthorized.
+//
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func (uc *ProfitSharingUsecase) resolvePeriodOutlet(period *entity.ProfitSharingPeriod, requested uint, tx *gorm.DB) (uint, error) {
+	if requested == 0 {
+		if period.OutletID == 0 {
+			return 0, domainErrors.NewInvalidInputError("outlet ID required")
+		}
+		return period.OutletID, nil
+	}
+	if period.OutletID == requested {
+		return requested, nil
+	}
+	if period.OutletID == 0 {
+		if err := tx.Model(&models.ProfitSharingPeriod{}).
+			Where("id = ? AND (outlet_id = 0 OR outlet_id IS NULL)", period.ID).
+			Update("outlet_id", requested).Error; err != nil {
+			return 0, err
+		}
+		period.OutletID = requested
+		return requested, nil
+	}
+	return 0, domainErrors.NewUnauthorizedError("tidak punya akses ke periode ini")
+}
+
+// periodReadableBy: owner global (requested = 0) boleh membaca semua periode,
+// dan periode legacy (outlet_id = 0) boleh dibaca dari outlet mana pun karena
+// belum punya pemilik. Dipakai untuk operasi baca yang tidak boleh mengubah data.
+func periodReadableBy(periodOutlet, requested uint) bool {
+	return requested == 0 || periodOutlet == requested || periodOutlet == 0
+}
+
 // sharingExcluded mengembalikan daftar kategori biaya yang dikecualikan dari
 // dasar bagi hasil. Prioritas: setting owner "sharing_excluded_categories"
 // (JSON array, diatur di Settings oleh owner); fallback ke default bawaan.
@@ -1305,8 +1350,9 @@ func (uc *ProfitSharingUsecase) Finalize(id uint, ratio float64, outletID ...uin
 	if err != nil {
 		return domainErrors.NewNotFoundError("periode")
 	}
-	if period.OutletID != outletID[0] {
-		return domainErrors.NewUnauthorizedError("tidak punya akses ke periode ini")
+	effectiveOutlet, err := uc.resolvePeriodOutlet(period, outletID[0], tx)
+	if err != nil {
+		return err
 	}
 	if period.Status != "draft" {
 		return domainErrors.NewInvalidInputError("hanya periode draft yang bisa di-finalize")
@@ -1317,13 +1363,13 @@ func (uc *ProfitSharingUsecase) Finalize(id uint, ratio float64, outletID ...uin
 	end := formatForDB(period.PeriodEnd)
 
 	// M1: Jalankan query keuangan di dalam transaction untuk konsistensi baca
-	basis, cogs, expenses, err := uc.fetchFinancialsWithTx(tx, start, end, outletID[0])
+	basis, cogs, expenses, err := uc.fetchFinancialsWithTx(tx, start, end, effectiveOutlet)
 	if err != nil {
 		return err
 	}
 
 	// M2: Handle error dari GetProductSalesVolume
-	products, err := uc.orderItemRepo.GetProductSalesVolume(start, end, outletID[0])
+	products, err := uc.orderItemRepo.GetProductSalesVolume(start, end, effectiveOutlet)
 	if err != nil {
 		products = nil
 	}
@@ -1357,7 +1403,7 @@ func (uc *ProfitSharingUsecase) Finalize(id uint, ratio float64, outletID ...uin
 		totalPeriodDays = 1
 	}
 
-	result, shiftBreakdown, err := uc.calcSharing(basis, cogs, expenses, ratio, products, ownerPct, people, taxPct, servicePct, period.BasisType, totalPeriodDays, start, end, outletID[0])
+	result, shiftBreakdown, err := uc.calcSharing(basis, cogs, expenses, ratio, products, ownerPct, people, taxPct, servicePct, period.BasisType, totalPeriodDays, start, end, effectiveOutlet)
 	if err != nil {
 		return err
 	}
@@ -1365,7 +1411,7 @@ func (uc *ProfitSharingUsecase) Finalize(id uint, ratio float64, outletID ...uin
 
 	// Terapkan potongan kasbon secara FIFO (tanggal terlama dahulu).
 	// Vetted by AI - Manual Review Required by Senior Engineer/Manager
-	outstandingCashbons, _ := uc.cashbonRepo.FindOutstandingByOutlet(outletID[0])
+	outstandingCashbons, _ := uc.cashbonRepo.FindOutstandingByOutlet(effectiveOutlet)
 	if err := settlePeriodCashbons(tx, period.ID, people, outstandingCashbons); err != nil {
 		return err
 	}
@@ -1380,7 +1426,7 @@ func (uc *ProfitSharingUsecase) Finalize(id uint, ratio float64, outletID ...uin
 	// Vetted by AI - Manual Review Required by Senior Engineer/Manager
 	// Samakan filter dengan perhitungan (sharingExcluded) agar rincian yang
 	// ditampilkan benar-benar mencerminkan beban yang memotong dasar bagi hasil.
-	expensesList, _ := uc.periodRepo.GetExpensesList(start, end, uc.sharingExcluded(), outletID[0])
+	expensesList, _ := uc.periodRepo.GetExpensesList(start, end, uc.sharingExcluded(), effectiveOutlet)
 	for idx := range expensesList {
 		expensesList[idx].IsDeducted = (period.BasisType != "gross")
 	}
@@ -1425,23 +1471,6 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 		return domainErrors.NewInvalidInputError("outlet ID required")
 	}
 
-	existing, err := uc.periodRepo.FindByID(id)
-	if err != nil {
-		return domainErrors.NewNotFoundError("periode")
-	}
-	if existing.OutletID != outletID[0] {
-		return domainErrors.NewUnauthorizedError("tidak punya akses ke periode ini")
-	}
-	if existing.Status != "finalized" {
-		return domainErrors.NewInvalidInputError("hanya periode finalized yang bisa ditandai sebagai dibayar")
-	}
-
-	ref := fmt.Sprintf("profit-sharing:%d", existing.ID)
-	exists, _ := uc.cashBookRepo.ExistsByProfitSharingPeriod(existing.ID, outletID...)
-	if exists {
-		return nil
-	}
-
 	tx := uc.db.Begin()
 	if tx.Error != nil {
 		return tx.Error
@@ -1452,6 +1481,25 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 			tx.Rollback()
 		}
 	}()
+
+	existing, err := uc.periodRepo.FindByID(id)
+	if err != nil {
+		return domainErrors.NewNotFoundError("periode")
+	}
+	effectiveOutlet, err := uc.resolvePeriodOutlet(existing, outletID[0], tx)
+	if err != nil {
+		return err
+	}
+	if existing.Status != "finalized" {
+		return domainErrors.NewInvalidInputError("hanya periode finalized yang bisa ditandai sebagai dibayar")
+	}
+
+	ref := fmt.Sprintf("profit-sharing:%d", existing.ID)
+	exists, _ := uc.cashBookRepo.ExistsByProfitSharingPeriod(existing.ID, effectiveOutlet)
+	if exists {
+		committed = true
+		return nil
+	}
 
 	existing.Status = "paid"
 	if err := tx.Model(&models.ProfitSharingPeriod{}).Where("id = ?", existing.ID).Updates(map[string]interface{}{
@@ -1468,8 +1516,8 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 
 	// If no people saved, create legacy single entry
 	if len(people) == 0 {
-		ownerCashBook := models.CashBook{
-			OutletID:    outletID[0],
+		ownerCashBook := &entity.CashBook{
+			OutletID:    effectiveOutlet,
 			Date:        time.Now(),
 			Method:      "Lainnya",
 			Type:        "expense",
@@ -1477,19 +1525,31 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 			Description: fmt.Sprintf("Bagi hasil periode %s - %s", existing.PeriodStart.Format("02 Jan 2006"), existing.PeriodEnd.Format("02 Jan 2006")),
 			Reference:   ownerRef,
 		}
-		if err := tx.Create(&ownerCashBook).Error; err != nil {
+		created, err := uc.cashBookRepo.CreateIfAbsentTx(tx, ownerCashBook)
+		if err != nil {
 			return err
 		}
-		if err := emitOwnerPayout(tx, existing.ID, &ownerCashBook); err != nil {
-			return err
+		if created {
+			ownerCashBookModel := &models.CashBook{
+				OutletID:    ownerCashBook.OutletID,
+				Date:        ownerCashBook.Date,
+				Method:      ownerCashBook.Method,
+				Type:        ownerCashBook.Type,
+				Amount:      ownerCashBook.Amount,
+				Description: ownerCashBook.Description,
+				Reference:   ownerCashBook.Reference,
+			}
+			if err := emitOwnerPayout(tx, existing.ID, ownerCashBookModel); err != nil {
+				return err
+			}
 		}
 	} else {
 		// Bersihkan entri expense lama untuk periode ini jika ada (idempotensi)
 		// Vetted by AI - Manual Review Required by Senior Engineer/Manager
-		_ = tx.Where("outlet_id = ? AND notes = ?", outletID[0], fmt.Sprintf("profit_sharing_period_%d", existing.ID)).Delete(&models.Expense{}).Error
+		_ = tx.Where("outlet_id = ? AND notes = ?", effectiveOutlet, fmt.Sprintf("profit_sharing_period_%d", existing.ID)).Delete(&models.Expense{}).Error
 
 		// Create one cashbook entry and expense entry per person
-		for _, p := range people {
+		for i, p := range people {
 			if p.Amount <= 0 {
 				continue
 			}
@@ -1509,9 +1569,18 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 				// Pembayaran owner memakai reference sendiri agar jurnalnya bisa
 				// di-void tepat saat periode dihitung ulang (BUG-013).
 				personRef = ownerRef
+			} else {
+				// BUG-031: setiap barista pakai reference unik agar unique index
+				// ux_cash_books_reference tidak menolak entri ke-2 dan seterusnya
+				// (Error 1062 Duplicate entry 'profit-sharing:<id>').
+				personSuffix := p.PersonID
+				if personSuffix == 0 {
+					personSuffix = uint(i + 1)
+				}
+				personRef = fmt.Sprintf("%s:person:%d", ref, personSuffix)
 			}
-			cashBookEntry := models.CashBook{
-				OutletID:    outletID[0],
+			cashBookEntry := &entity.CashBook{
+				OutletID:    effectiveOutlet,
 				Date:        time.Now(),
 				Method:      "Lainnya",
 				Type:        "expense",
@@ -1519,8 +1588,13 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 				Description: desc,
 				Reference:   personRef,
 			}
-			if err := tx.Create(&cashBookEntry).Error; err != nil {
+			created, err := uc.cashBookRepo.CreateIfAbsentTx(tx, cashBookEntry)
+			if err != nil {
 				return err
+			}
+			if !created {
+				// Entri dengan reference ini sudah ada (idempotensi), lewati person ini.
+				continue
 			}
 
 			// Masukkan bagi hasil barista/pegawai langsung ke Data Pengeluaran (kategori 'Gaji & Upah')
@@ -1536,7 +1610,7 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 					Date:          time.Now(),
 					Description:   desc,
 					Notes:         fmt.Sprintf("profit_sharing_period_%d", existing.ID),
-					OutletID:      outletID[0],
+					OutletID:      effectiveOutlet,
 				}
 				if err := tx.Create(&expenseRecord).Error; err != nil {
 					return err
@@ -1569,7 +1643,7 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 							"expense_id":   expenseRecord.ID,
 							"barista_name": p.Name,
 							"amount":       p.CashbonReduction,
-							"outlet_id":    outletID[0],
+							"outlet_id":    effectiveOutlet,
 							"date":         expenseRecord.Date.Format("2006-01-02"),
 						}),
 						Status: "pending",
@@ -1579,7 +1653,17 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 				}
 			} else {
 				// BUG-013: pembayaran owner = prive (DR 3103 / CR Kas).
-				if err := emitOwnerPayout(tx, existing.ID, &cashBookEntry); err != nil {
+				ownerCashBookModel := &models.CashBook{
+					OutletID:    cashBookEntry.OutletID,
+					Date:        cashBookEntry.Date,
+					Method:      cashBookEntry.Method,
+					Type:        cashBookEntry.Type,
+					Amount:      cashBookEntry.Amount,
+					Description: cashBookEntry.Description,
+					Reference:   cashBookEntry.Reference,
+				}
+				ownerCashBookModel.ID = cashBookEntry.ID
+				if err := emitOwnerPayout(tx, existing.ID, ownerCashBookModel); err != nil {
 					return err
 				}
 			}
@@ -1615,24 +1699,25 @@ func (uc *ProfitSharingUsecase) Recalculate(id uint, ratio float64, outletID ...
 	if err != nil {
 		return domainErrors.NewNotFoundError("periode")
 	}
-	if existing.OutletID != outletID[0] {
-		return domainErrors.NewUnauthorizedError("tidak punya akses ke periode ini")
+	effectiveOutlet, err := uc.resolvePeriodOutlet(existing, outletID[0], tx)
+	if err != nil {
+		return err
 	}
 
 	// Reverse cashbook entry jika periode sudah dibayar
 	if existing.Status == "paid" {
 		// BUG-013: batalkan jurnal pembayaran sebelum Buku Kas dihapus.
-		if err := uc.voidProfitSharingJournals(tx, existing.ID, outletID[0]); err != nil {
+		if err := uc.voidProfitSharingJournals(tx, existing.ID, effectiveOutlet); err != nil {
 			return err
 		}
-		if _, err := uc.cashBookRepo.DeleteByProfitSharingPeriod(existing.ID, outletID...); err != nil {
+		if _, err := uc.cashBookRepo.DeleteByProfitSharingPeriod(existing.ID, []uint{effectiveOutlet}...); err != nil {
 			return err
 		}
 	}
 
 	// BUG-012: hapus expense bagi hasil periode ini agar tidak ikut terhitung
 	// sebagai beban saat periode dihitung ulang.
-	if err := tx.Where("outlet_id = ? AND notes = ?", outletID[0], fmt.Sprintf("profit_sharing_period_%d", existing.ID)).
+	if err := tx.Where("outlet_id = ? AND notes = ?", effectiveOutlet, fmt.Sprintf("profit_sharing_period_%d", existing.ID)).
 		Delete(&models.Expense{}).Error; err != nil {
 		return err
 	}
@@ -1642,13 +1727,13 @@ func (uc *ProfitSharingUsecase) Recalculate(id uint, ratio float64, outletID ...
 	end := formatForDB(existing.PeriodEnd)
 
 	// M1: Jalankan query keuangan di dalam transaction
-	basis, cogs, expenses, err := uc.fetchFinancialsWithTx(tx, start, end, outletID[0])
+	basis, cogs, expenses, err := uc.fetchFinancialsWithTx(tx, start, end, effectiveOutlet)
 	if err != nil {
 		return err
 	}
 
 	// M2: Handle error dari GetProductSalesVolume
-	products, err := uc.orderItemRepo.GetProductSalesVolume(start, end, outletID[0])
+	products, err := uc.orderItemRepo.GetProductSalesVolume(start, end, effectiveOutlet)
 	if err != nil {
 		products = nil
 	}
@@ -1684,10 +1769,10 @@ func (uc *ProfitSharingUsecase) Recalculate(id uint, ratio float64, outletID ...
 	// Kembalikan dulu kasbon yang sebelumnya dipotong oleh periode ini, lalu
 	// hitung ulang dari sisa utang terkini (pending + partial).
 	// Vetted by AI - Manual Review Required by Senior Engineer/Manager
-	if err := restorePeriodCashbons(tx, existing.ID, outletID[0]); err != nil {
+	if err := restorePeriodCashbons(tx, existing.ID, effectiveOutlet); err != nil {
 		return err
 	}
-	outstandingCashbons, _ := uc.cashbonRepo.FindOutstandingByOutlet(outletID[0])
+	outstandingCashbons, _ := uc.cashbonRepo.FindOutstandingByOutlet(effectiveOutlet)
 	for i := range people {
 		if people[i].Role == "barista" {
 			var totalCashbon float64
@@ -1700,7 +1785,7 @@ func (uc *ProfitSharingUsecase) Recalculate(id uint, ratio float64, outletID ...
 		}
 	}
 
-	result, shiftBreakdown, err := uc.calcSharing(basis, cogs, expenses, ratio, products, ownerPct, people, taxPct, servicePct, existing.BasisType, totalPeriodDays, start, end, outletID[0])
+	result, shiftBreakdown, err := uc.calcSharing(basis, cogs, expenses, ratio, products, ownerPct, people, taxPct, servicePct, existing.BasisType, totalPeriodDays, start, end, effectiveOutlet)
 	if err != nil {
 		return err
 	}
@@ -1761,28 +1846,29 @@ func (uc *ProfitSharingUsecase) Delete(id uint, outletID ...uint) error {
 	if err != nil {
 		return domainErrors.NewNotFoundError("periode")
 	}
-	if existing.OutletID != outletID[0] {
-		return domainErrors.NewUnauthorizedError("tidak punya akses ke periode ini")
+	effectiveOutlet, err := uc.resolvePeriodOutlet(existing, outletID[0], tx)
+	if err != nil {
+		return err
 	}
 
 	// Reverse cashbook entry jika periode sudah dibayar
 	if existing.Status == "paid" {
 		// BUG-013: batalkan jurnal pembayaran sebelum Buku Kas dihapus.
-		if err := uc.voidProfitSharingJournals(tx, existing.ID, outletID[0]); err != nil {
+		if err := uc.voidProfitSharingJournals(tx, existing.ID, effectiveOutlet); err != nil {
 			return err
 		}
-		if _, err := uc.cashBookRepo.DeleteByProfitSharingPeriod(existing.ID, outletID...); err != nil {
+		if _, err := uc.cashBookRepo.DeleteByProfitSharingPeriod(existing.ID, []uint{effectiveOutlet}...); err != nil {
 			return err
 		}
 	}
 
 	// Kembalikan kasbon yang dipotong periode ini agar tidak hilang saat periode dihapus.
-	if err := restorePeriodCashbons(tx, existing.ID, outletID[0]); err != nil {
+	if err := restorePeriodCashbons(tx, existing.ID, effectiveOutlet); err != nil {
 		return err
 	}
 
 	// BUG-012: hapus expense bagi hasil periode ini agar tidak menjadi beban periode lain.
-	if err := tx.Where("outlet_id = ? AND notes = ?", outletID[0], fmt.Sprintf("profit_sharing_period_%d", existing.ID)).
+	if err := tx.Where("outlet_id = ? AND notes = ?", effectiveOutlet, fmt.Sprintf("profit_sharing_period_%d", existing.ID)).
 		Delete(&models.Expense{}).Error; err != nil {
 		return err
 	}
@@ -1839,16 +1925,16 @@ func (uc *ProfitSharingUsecase) GetAll(outletID ...uint) ([]entity.ProfitSharing
 
 // GetPeople returns the list of people for a given period.
 func (uc *ProfitSharingUsecase) GetPeople(periodID uint, outletID ...uint) ([]entity.ProfitSharingPerson, error) {
-	// Scope outlet: manajer hanya boleh membaca periode outlet miliknya.
-	// Owner global (outletID = 0) tetap bisa membaca semua periode.
-	if len(outletID) > 0 && outletID[0] > 0 {
-		period, err := uc.periodRepo.FindByID(periodID)
-		if err != nil {
-			return nil, domainErrors.NewNotFoundError("periode")
-		}
-		if period.OutletID != outletID[0] {
-			return nil, domainErrors.NewNotFoundError("periode")
-		}
+	period, err := uc.periodRepo.FindByID(periodID)
+	if err != nil {
+		return nil, domainErrors.NewNotFoundError("periode")
+	}
+	requested := uint(0)
+	if len(outletID) > 0 {
+		requested = outletID[0]
+	}
+	if !periodReadableBy(period.OutletID, requested) {
+		return nil, domainErrors.NewNotFoundError("periode")
 	}
 	return uc.profitSharingPersonRepo.GetByPeriodID(periodID)
 }

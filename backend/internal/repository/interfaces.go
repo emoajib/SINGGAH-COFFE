@@ -226,6 +226,8 @@ type CashBookRepository interface {
 	Create(c *entity.CashBook) error
 	// CreateIfAbsent menyimpan entri hanya jika `reference` belum ada (D2, race-safe).
 	CreateIfAbsent(c *entity.CashBook) (bool, error)
+	// CreateIfAbsentTx sama dengan CreateIfAbsent tetapi dalam transaction `tx`.
+	CreateIfAbsentTx(tx *gorm.DB, c *entity.CashBook) (bool, error)
 	Update(c *entity.CashBook) error
 	Delete(id uint) error
 	GetTotalsSince(since string, outletID ...uint) (income float64, expense float64, err error)

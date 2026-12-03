@@ -109,6 +109,36 @@ func (r *cashBookRepository) CreateIfAbsent(c *entity.CashBook) (bool, error) {
 	return true, nil
 }
 
+// CreateIfAbsentTx sama dengan CreateIfAbsent tetapi dieksekusi dalam
+// transaction `tx` yang diberikan (untuk atomicitas MarkAsPaid/Recalculate).
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func (r *cashBookRepository) CreateIfAbsentTx(tx *gorm.DB, c *entity.CashBook) (bool, error) {
+	m := &models.CashBook{
+		OutletID:     c.OutletID,
+		Date:         c.Date,
+		Method:       c.Method,
+		Type:         c.Type,
+		SubType:      c.SubType,
+		InvestorName: c.InvestorName,
+		Amount:       c.Amount,
+		Description:  c.Description,
+		Reference:    c.Reference,
+		CreatedBy:    c.CreatedBy,
+	}
+	res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(m)
+	if res.Error != nil {
+		if IsDuplicateKey(res.Error) {
+			return false, nil
+		}
+		return false, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return false, nil
+	}
+	c.ID = m.ID
+	return true, nil
+}
+
 func (r *cashBookRepository) Update(c *entity.CashBook) error {
 	return r.db.Model(&models.CashBook{}).Where("id = ?", c.ID).Updates(map[string]interface{}{
 		"date":          c.Date,
@@ -191,15 +221,29 @@ func (r *cashBookRepository) DeleteByReference(ref string, outletID ...uint) (in
 	return res.RowsAffected, res.Error
 }
 
-// profitSharingRefs mengembalikan seluruh reference Buku Kas milik satu periode
-// bagi hasil. Owner memakai reference terpisah (profit-sharing-owner) agar
+// profitSharingRefPrefix adalah awalan reference Buku Kas satu periode.
+func profitSharingRefPrefix(periodID uint) string {
+	return fmt.Sprintf("profit-sharing:%d", periodID)
+}
+
+// profitSharingOwnerRef adalah reference pembayaran bagian owner. Dipisah agar
 // jurnal pembayaran owner dapat di-void secara tepat (BUG-013).
+func profitSharingOwnerRef(periodID uint) string {
+	return fmt.Sprintf("profit-sharing-owner:%d", periodID)
+}
+
+// profitSharingRefFilter mencakup SEMUA baris Buku Kas satu periode:
+//   - legacy:   profit-sharing:<id>                      (satu baris untuk semua orang)
+//   - owner:    profit-sharing-owner:<id>
+//   - per orang: profit-sharing:<id>:person:<personID>   (BUG-031)
+//
+// Prefix dipakai karena reference per orang wajib unik (unique index
+// ux_cash_books_reference) sementara satu periode bisa punya banyak barista.
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
-func profitSharingRefs(periodID uint) []string {
-	return []string{
-		fmt.Sprintf("profit-sharing:%d", periodID),
-		fmt.Sprintf("profit-sharing-owner:%d", periodID),
-	}
+func profitSharingRefFilter(periodID uint) (string, []interface{}) {
+	prefix := profitSharingRefPrefix(periodID)
+	return "(reference = ? OR reference = ? OR reference LIKE ?)",
+		[]interface{}{prefix, profitSharingOwnerRef(periodID), prefix + ":person:%"}
 }
 
 func (r *cashBookRepository) FindIDByReference(ref string, outletID ...uint) (uint, error) {
@@ -213,7 +257,8 @@ func (r *cashBookRepository) FindIDByReference(ref string, outletID ...uint) (ui
 }
 
 func (r *cashBookRepository) ExistsByProfitSharingPeriod(periodID uint, outletID ...uint) (bool, error) {
-	tx := r.db.Model(&models.CashBook{}).Where("reference IN ?", profitSharingRefs(periodID))
+	where, args := profitSharingRefFilter(periodID)
+	tx := r.db.Model(&models.CashBook{}).Where(where, args...)
 	tx = scopeOutlet(tx, "cash_books", outletID...)
 	var count int64
 	if err := tx.Count(&count).Error; err != nil {
@@ -226,7 +271,8 @@ func (r *cashBookRepository) ExistsByProfitSharingPeriod(periodID uint, outletID
 // Sama seperti DeleteByReference: harus Unscoped agar unique index tidak terblokir.
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 func (r *cashBookRepository) DeleteByProfitSharingPeriod(periodID uint, outletID ...uint) (int64, error) {
-	tx := r.db.Unscoped().Where("reference IN ?", profitSharingRefs(periodID))
+	where, args := profitSharingRefFilter(periodID)
+	tx := r.db.Unscoped().Where(where, args...)
 	tx = scopeOutlet(tx, "cash_books", outletID...)
 	res := tx.Delete(&models.CashBook{})
 	return res.RowsAffected, res.Error
