@@ -239,6 +239,27 @@ export default function ProfitSharing() {
   const [syncingAttendance, setSyncingAttendance] = useState(false)
   const [shiftConfigs, setShiftConfigs] = useState<ShiftConfig[]>([])
 
+  // BUG-033: dalam mode multi-person, `keeper_amount` di DB disimpan sebagai 0
+  // (di-override per-person oleh backend). Hitung Jatah Barista dari jumlah
+  // amount semua orang dengan role barista, fallback ke keeper_amount untuk
+  // periode lama yang belum memiliki people.
+  const getBaristaTotal = (period?: ProfitSharingPeriod) => {
+    if (!period) return 0
+    const people = period.people || []
+    const baristaSum = people
+      .filter((p) => p.role !== "owner")
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+    return baristaSum > 0 ? baristaSum : Number(period.keeper_amount || 0)
+  }
+
+  const getOwnerTotal = (period?: ProfitSharingPeriod) => {
+    if (!period) return 0
+    const people = period.people || []
+    const owner = people.find((p) => p.role === "owner")
+    if (owner) return Number(owner.amount || 0)
+    return Number(period.owner_amount || 0)
+  }
+
   // Cashbon Modal state
   const [showCashbonModal, setShowCashbonModal] = useState(false)
   const [cashbonBaristaName, setCashbonBaristaName] = useState("")
@@ -1742,8 +1763,8 @@ export default function ProfitSharing() {
                           </td>
                           <td className="py-3 px-3 text-right font-medium">{formatNumber(p.basis_amount)}</td>
                           <td className="py-3 px-3 text-right font-medium">{formatNumber(p.net_profit)}</td>
-                          <td className="py-3 px-3 text-right text-emerald-600 font-bold">{formatNumber(p.keeper_amount)}</td>
-                          <td className="py-3 px-3 text-right text-blue-600 font-bold">{formatNumber(p.owner_amount)}</td>
+                          <td className="py-3 px-3 text-right text-emerald-600 font-bold">{formatNumber(getBaristaTotal(p))}</td>
+                          <td className="py-3 px-3 text-right text-blue-600 font-bold">{formatNumber(getOwnerTotal(p))}</td>
                           <td className="py-3 px-3 text-center">
                             <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${STATUS_COLORS[p.status] || "bg-gray-100"}`}>
                               {STATUS_LABELS[p.status] || p.status}
@@ -2357,7 +2378,7 @@ export default function ProfitSharing() {
 
                   <div className="bg-emerald-50/70 p-3.5 rounded-xl border border-emerald-200">
                     <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider block">Total Bagian Barista</span>
-                    <p className="text-lg font-extrabold text-emerald-900 mt-0.5">Rp {formatNumber(detailPeriod.keeper_amount)}</p>
+                    <p className="text-lg font-extrabold text-emerald-900 mt-0.5">Rp {formatNumber(getBaristaTotal(detailPeriod))}</p>
                     <span className="text-[11px] text-emerald-700">
                       {totalBaristaCashbonReductions > 0 ? `Sudah dipotong kasbon Rp ${formatNumber(totalBaristaCashbonReductions)}` : 'Tanpa potongan kasbon'}
                     </span>
@@ -2365,7 +2386,7 @@ export default function ProfitSharing() {
 
                   <div className="bg-blue-50/70 p-3.5 rounded-xl border border-blue-200">
                     <span className="text-xs font-bold text-blue-800 uppercase tracking-wider block">Total Bagian Owner</span>
-                    <p className="text-lg font-extrabold text-blue-900 mt-0.5">Rp {formatNumber(detailPeriod.owner_amount)}</p>
+                    <p className="text-lg font-extrabold text-blue-900 mt-0.5">Rp {formatNumber(getOwnerTotal(detailPeriod))}</p>
                     <span className="text-[11px] text-blue-700">
                       {totalBaristaCashbonReductions > 0 ? `Termasuk pemulihan kasbon Rp ${formatNumber(totalBaristaCashbonReductions)}` : 'Porsi murni'}
                     </span>

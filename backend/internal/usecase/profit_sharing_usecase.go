@@ -297,10 +297,11 @@ func calcFinancials(basis, cogs, expenses, ratio float64, products []entity.Prod
 		multiOwnerShare := roundIDR(sharingBasis * ownerPct / 100)
 		baristaPool := sharingBasis - multiOwnerShare
 		result.OwnerAmount = multiOwnerShare
-		result.KeeperAmount = 0 // overridden per-person below
+		result.KeeperAmount = 0 // di-akumulasi dari jumlah amount semua barista di bawah
 
 		// Calculate each person's share from barista pool
 		totalBaristaPct := 0.0
+		totalBaristaAmount := 0.0
 		for _, p := range people {
 			if p.Role != "owner" {
 				totalBaristaPct += p.SharePct
@@ -352,8 +353,11 @@ func calcFinancials(basis, cogs, expenses, ratio float64, products []entity.Prod
 				}
 				people[i].CashbonReduction = cashbon
 				people[i].Amount = subtotal - cashbon
+				totalBaristaAmount += people[i].Amount
 			}
 		}
+		result.KeeperAmount = totalBaristaAmount // total jatah barista setelah reduksi
+
 		// Owner also gets leave reductions and cashbon recoveries from baristas (konservasi total bagi hasil)
 		totalReductions := 0.0
 		for _, p := range people {
