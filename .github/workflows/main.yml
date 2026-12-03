@@ -48,7 +48,7 @@ jobs:
       - name: gitleaks (working tree)
         run: |
           docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect \
-            --source=/repo --no-git --no-banner --redact --verbose
+            --source=/repo --config=/repo/.gitleaks.toml --no-git --no-banner --redact --verbose
 
   commit-lint:
     name: Conventional Commit Lint

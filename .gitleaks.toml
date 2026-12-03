@@ -1,0 +1,16 @@
+# Konfigurasi gitleaks untuk Singgah POS (F-06 / BUG-028).
+# Aturan bawaan tetap dipakai; allowlist di bawah hanya untuk nilai contoh
+# dan nilai uji CI yang memang bukan rahasia produksi.
+title = "Singgah POS secret scan"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Contoh konfigurasi dan nilai uji CI (bukan rahasia produksi)"
+paths = [
+  '''backend/\.env\.example''',
+]
+regexes = [
+  '''ci-test-secret-key-thats-at-least-32-characters-long''',
+]
