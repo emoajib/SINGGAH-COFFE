@@ -80,6 +80,16 @@ func AuthMiddleware(db *gorm.DB) gin.HandlerFunc {
 				}
 				outletID = uint(parsedID)
 			}
+			// BUG-029: owner global (outlet_id = 0) tanpa header X-Outlet-ID dulu
+			// menghasilkan outlet_id = 0, sehingga transaksi tercatat tanpa outlet
+			// dan hilang dari laporan/BCG per outlet. Untuk instalasi satu outlet,
+			// pakai outlet yang ada — bukan 0.
+			if outletID == 0 {
+				var ids []uint
+				if err := db.Model(&models.Outlet{}).Order("id ASC").Limit(2).Pluck("id", &ids).Error; err == nil && len(ids) == 1 {
+					outletID = ids[0]
+				}
+			}
 		} else if outletID == 0 {
 			c.JSON(http.StatusForbidden, gin.H{"error": "No outlet assigned to your account. Hubungi owner."})
 			c.Abort()

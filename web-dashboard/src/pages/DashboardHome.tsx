@@ -820,7 +820,14 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
                     monthlyData={summary.monthly_trend || []}
                     yearlyData={summary.yearly_trend || []}
                 />
-                <TopSellingItems items={summary.top_products || []} />
+                <TopSellingItems
+                    items={summary.top_products || []}
+                    description={
+                        dateFilterStart || dateFilterEnd
+                            ? "Produk terlaris pada periode terpilih"
+                            : "Produk terlaris hari ini"
+                    }
+                />
             </div>
 
             {/* Menu Engineering (BCG Matrix) Analysis for Owner & Manager */}

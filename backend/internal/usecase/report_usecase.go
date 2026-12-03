@@ -148,8 +148,8 @@ func (uc *ReportUsecase) GetDashboardSummary(start, end string, outletID ...uint
 	weeklyTrend, _ := uc.orderRepo.GetSumByStatusSince("Completed", sinceWeek, end, "%d %b", outletID...)
 	monthlyTrend, _ := uc.orderRepo.GetSumByStatusSince("Completed", sinceMonth, end, "%d %b", outletID...)
 	yearlyTrend, _ := uc.orderRepo.GetSumByStatusSince("Completed", sinceYear, end, "%b %Y", outletID...)
-	categoryBreakdown, _ := uc.orderItemRepo.GetCategoryBreakdown(outletID...)
-	topProducts, _ := uc.orderItemRepo.GetTopProducts(5, outletID...)
+	categoryBreakdown, _ := uc.orderItemRepo.GetCategoryBreakdown(start, end, outletID...)
+	topProducts, _ := uc.orderItemRepo.GetTopProducts(5, start, end, outletID...)
 	productSales, _ := uc.orderItemRepo.GetProductSalesVolume(since, end, outletID...)
 	totalCups := 0
 	for _, ps := range productSales {
@@ -178,22 +178,22 @@ func (uc *ReportUsecase) GetDashboardSummary(start, end string, outletID ...uint
 	netProfit := totalSales - totalCogs - totalExpenses
 
 	summary := &entity.DashboardSummary{
-		TotalSales:        totalSales,
-		ActiveOrders:      activeOrders,
-		LowStockCount:     lowStockCount,
-		TransactionsToday: transactionsToday,
+		TotalSales:         totalSales,
+		ActiveOrders:       activeOrders,
+		LowStockCount:      lowStockCount,
+		TransactionsToday:  transactionsToday,
 		TotalCogs:          totalCogs,
 		TotalExpenses:      totalExpenses,
 		InventoryPurchases: inventoryPurchases,
 		NetProfit:          netProfit,
-		SalesTrend:        hourlyTrend,
-		WeeklyTrend:       weeklyTrend,
-		MonthlyTrend:      monthlyTrend,
-		YearlyTrend:       yearlyTrend,
-		CategoryBreakdown: categoryBreakdown,
-		TopProducts:       topProducts,
-		ProductSales:      productSales,
-		TotalCups:         totalCups,
+		SalesTrend:         hourlyTrend,
+		WeeklyTrend:        weeklyTrend,
+		MonthlyTrend:       monthlyTrend,
+		YearlyTrend:        yearlyTrend,
+		CategoryBreakdown:  categoryBreakdown,
+		TopProducts:        topProducts,
+		ProductSales:       productSales,
+		TotalCups:          totalCups,
 	}
 
 	if dashboardCache == nil {
@@ -247,11 +247,14 @@ func summarizeExpenses(expenses []entity.ExpenseDetail) ([]entity.ExpenseDetail,
 func (uc *ReportUsecase) GetSalesSummary(outletID ...uint) *entity.SalesSummaryResponse {
 	now := time.Now()
 	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	endOfDay := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, now.Location())
 	since := startOfDay.Format("2006-01-02 15:04:05")
+	until := endOfDay.Format("2006-01-02 15:04:05")
 
 	totalSales, _ := uc.orderRepo.GetTotalSalesSince(since, outletID...)
 	totalOrders, _ := uc.orderRepo.CountSince(since, outletID...)
-	topProducts, _ := uc.orderItemRepo.GetTopProducts(5, outletID...)
+	// BUG-030: produk terlaris harus memakai rentang hari ini, bukan sepanjang masa.
+	topProducts, _ := uc.orderItemRepo.GetTopProducts(5, since, until, outletID...)
 	if topProducts == nil {
 		topProducts = []entity.TopProduct{}
 	}

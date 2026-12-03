@@ -2,14 +2,16 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui
 
 interface TopSellingItemsProps {
     items: { name: string, category: string, sales: number }[]
+    /** Keterangan periode agar jelas angkanya bukan sepanjang masa (BUG-030). */
+    description?: string
 }
 
-export function TopSellingItems({ items }: TopSellingItemsProps) {
+export function TopSellingItems({ items, description = "Most popular products today" }: TopSellingItemsProps) {
     return (
         <Card className="col-span-1 md:col-span-2">
             <CardHeader>
                 <CardTitle>Top Selling Items</CardTitle>
-                <CardDescription>Most popular products today</CardDescription>
+                <CardDescription>{description}</CardDescription>
             </CardHeader>
             <CardContent>
                 <div className="space-y-6">
@@ -30,7 +32,7 @@ export function TopSellingItems({ items }: TopSellingItemsProps) {
                         </div>
                     ))}
                     {items.length === 0 && (
-                        <p className="text-center text-gray-400 py-4 text-xs">No sales yet today</p>
+                        <p className="text-center text-gray-400 py-4 text-xs">Belum ada penjualan pada periode ini</p>
                     )}
                 </div>
             </CardContent>

@@ -30,9 +30,17 @@ func (r *orderItemRepository) Create(items []entity.OrderItem) error {
 	return r.db.Create(&ms).Error
 }
 
+// outletWhere menghasilkan klausa scope outlet untuk query RAW SQL.
+//
+// BUG-029: klausa ini WAJIB identik dengan scopeOutlet() (query GORM) yang
+// dipakai GetTotalSalesRange/CountRange/expense, yaitu ikut menghitung baris
+// dengan outlet_id = 0 / NULL (data legacy sebelum multi-outlet). Dulu helper
+// ini strict (outlet_id = ? saja), sehingga "Total Penjualan" menghitung order
+// legacy tetapi rincian menu/BCG tidak — angka dashboard jadi tidak sinkron.
 func outletWhere(table string, outletID ...uint) (string, []interface{}) {
 	if len(outletID) > 0 && outletID[0] > 0 {
-		return " AND " + table + ".outlet_id = ?", []interface{}{outletID[0]}
+		return " AND (" + table + ".outlet_id = ? OR " + table + ".outlet_id = 0 OR " + table + ".outlet_id IS NULL)",
+			[]interface{}{outletID[0]}
 	}
 	return "", nil
 }
@@ -72,30 +80,60 @@ func (r *orderItemRepository) GetTotalCogsRange(start, end string, outletID ...u
 	return total, err
 }
 
-func (r *orderItemRepository) GetCategoryBreakdown(outletID ...uint) ([]entity.CatBreakdown, error) {
-	ow, args := outletWhere("o", outletID...)
-	var results []entity.CatBreakdown
-	err := r.db.Raw(`
+// Query dasar rincian menu. Semua WAJIB memakai filter tanggal yang sama
+// dengan kartu total penjualan (DATE(COALESCE(order_time, created_at))) agar
+// angka dashboard tidak saling bertentangan (BUG-030).
+const (
+	categoryBreakdownBaseQuery = `
 		SELECT p.category, SUM(oi.price * oi.quantity) as total
 		FROM order_items oi
 		JOIN products p ON p.id = oi.product_id
 		JOIN orders o ON o.id = oi.order_id
-		WHERE o.status = 'Completed'`+ow+`
-		GROUP BY p.category
-	`, args...).Scan(&results).Error
-	return results, err
-}
+		WHERE o.status = 'Completed' AND DATE(COALESCE(o.order_time, o.created_at)) BETWEEN DATE(?) AND DATE(?)`
 
-func (r *orderItemRepository) GetTopProducts(limit int, outletID ...uint) ([]entity.TopProduct, error) {
-	ow, args := outletWhere("o", outletID...)
-	allArgs := append(args, limit)
-	var results []entity.TopProduct
-	err := r.db.Raw(`
+	topProductsBaseQuery = `
 		SELECT p.name, p.category, SUM(oi.quantity) as sales
 		FROM order_items oi
 		JOIN products p ON p.id = oi.product_id
 		JOIN orders o ON o.id = oi.order_id
-		WHERE o.status = 'Completed'`+ow+`
+		WHERE o.status = 'Completed' AND DATE(COALESCE(o.order_time, o.created_at)) BETWEEN DATE(?) AND DATE(?)`
+
+	productSalesVolumeBaseQuery = `
+		SELECT
+			p.id as product_id,
+			p.name,
+			p.category,
+			SUM(oi.quantity) as quantity,
+			AVG(oi.price) as avg_price,
+			AVG(oi.cost) as avg_cost,
+			SUM(oi.price * oi.quantity) as revenue,
+			SUM(oi.cost * oi.quantity) as total_cogs
+		FROM order_items oi
+		JOIN products p ON p.id = oi.product_id
+		JOIN orders o ON o.id = oi.order_id
+		WHERE o.status = 'Completed' AND DATE(COALESCE(o.order_time, o.created_at)) BETWEEN DATE(?) AND DATE(?)`
+)
+
+func (r *orderItemRepository) GetCategoryBreakdown(start, end string, outletID ...uint) ([]entity.CatBreakdown, error) {
+	ow, args := outletWhere("o", outletID...)
+	allArgs := append([]interface{}{start, end}, args...)
+	var results []entity.CatBreakdown
+	err := r.db.Raw(categoryBreakdownBaseQuery+ow+`
+		GROUP BY p.category
+	`, allArgs...).Scan(&results).Error
+	return results, err
+}
+
+// GetTopProducts mengembalikan produk terlaris pada rentang tanggal tertentu.
+// Sebelum BUG-030 diperbaiki, fungsi ini mengabaikan tanggal sehingga kartu
+// "Top Selling Items" menampilkan angka sepanjang masa sementara kartu lain
+// memakai periode terpilih.
+func (r *orderItemRepository) GetTopProducts(limit int, start, end string, outletID ...uint) ([]entity.TopProduct, error) {
+	ow, args := outletWhere("o", outletID...)
+	allArgs := append([]interface{}{start, end}, args...)
+	allArgs = append(allArgs, limit)
+	var results []entity.TopProduct
+	err := r.db.Raw(topProductsBaseQuery+ow+`
 		GROUP BY p.name, p.category
 		ORDER BY sales DESC
 		LIMIT ?
@@ -109,20 +147,7 @@ func (r *orderItemRepository) GetProductSalesVolume(start, end string, outletID 
 	baseArgs := []interface{}{start, end}
 	allArgs := append(baseArgs, args...)
 	var results []entity.ProductSalesVolume
-	err := r.db.Raw(`
-		SELECT
-			p.id as product_id,
-			p.name,
-			p.category,
-			SUM(oi.quantity) as quantity,
-			AVG(oi.price) as avg_price,
-			AVG(oi.cost) as avg_cost,
-			SUM(oi.price * oi.quantity) as revenue,
-			SUM(oi.cost * oi.quantity) as total_cogs
-		FROM order_items oi
-		JOIN products p ON p.id = oi.product_id
-		JOIN orders o ON o.id = oi.order_id
-		WHERE DATE(COALESCE(o.order_time, o.created_at)) BETWEEN DATE(?) AND DATE(?) AND o.status = 'Completed'`+ow+`
+	err := r.db.Raw(productSalesVolumeBaseQuery+ow+`
 		GROUP BY p.id, p.name, p.category
 		ORDER BY quantity DESC
 	`, allArgs...).Scan(&results).Error

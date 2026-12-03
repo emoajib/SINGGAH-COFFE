@@ -102,8 +102,8 @@ type OrderItemRepository interface {
 	GetTotalCogsByStatus(status string, outletID ...uint) (float64, error)
 	GetTotalCogsSince(status, since string, outletID ...uint) (float64, error)
 	GetTotalCogsRange(start, end string, outletID ...uint) (float64, error)
-	GetCategoryBreakdown(outletID ...uint) ([]entity.CatBreakdown, error)
-	GetTopProducts(limit int, outletID ...uint) ([]entity.TopProduct, error)
+	GetCategoryBreakdown(start, end string, outletID ...uint) ([]entity.CatBreakdown, error)
+	GetTopProducts(limit int, start, end string, outletID ...uint) ([]entity.TopProduct, error)
 	// BEP
 	GetProductSalesVolume(start, end string, outletID ...uint) ([]entity.ProductSalesVolume, error)
 }

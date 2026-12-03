@@ -249,6 +249,57 @@ func TestReportUsecase_GetProfitLossReport_ExcludesInvestorCashBook(t *testing.T
 	assert.Equal(t, 10000.0, report.CashBookExpense)
 }
 
+// BUG-029 regression: transaksi legacy tanpa outlet (outlet_id = 0) harus ikut
+// terhitung di kartu total MAUPUN di rincian menu/BCG. Dulu kartu total memakai
+// scopeOutlet() (ikut outlet 0/NULL) sedangkan raw SQL menu strict, sehingga
+// dashboard menampilkan total besar tetapi rincian menu hampir kosong.
+func TestReportUsecase_DashboardTotalsMatchMenuBreakdown_LegacyOutletZero(t *testing.T) {
+	dashboardMu.Lock()
+	dashboardCache = nil
+	dashboardMu.Unlock()
+
+	db := setupReportTestDB()
+	defer func() { sqlDB, _ := db.DB(); sqlDB.Close() }()
+	uc := createReportUsecase(db)
+
+	// Tengah hari lokal agar DATE() SQLite tidak bergeser ke tanggal kemarin.
+	now := time.Now()
+	now = time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, now.Location())
+
+	assert.NoError(t, db.Create(&models.Product{
+		Name: "Kopsu Tanggal Tua", Category: "Kopi Susu", Price: 25000, Cost: 10000,
+	}).Error)
+	order := &models.Order{
+		OutletID:      0, // legacy: belum punya outlet
+		OrderNumber:   "ORD-LEGACY-001",
+		TotalAmount:   50000,
+		PaymentMethod: "Cash",
+		PaymentStatus: "Paid",
+		Status:        "Completed",
+		OrderTime:     now,
+	}
+	assert.NoError(t, db.Create(order).Error)
+	assert.NoError(t, db.Create(&models.OrderItem{
+		OrderID: order.ID, ProductID: 1, Quantity: 2, Price: 25000, Cost: 10000,
+	}).Error)
+
+	day := now.Format("2006-01-02")
+	summary, err := uc.GetDashboardSummary(day, day, 1)
+	assert.NoError(t, err)
+
+	assert.Equal(t, 50000.0, summary.TotalSales, "kartu total harus menghitung order legacy")
+	assert.Equal(t, int64(1), summary.TransactionsToday)
+
+	if assert.Len(t, summary.ProductSales, 1) {
+		assert.Equal(t, 2, summary.ProductSales[0].Quantity)
+		assert.Equal(t, 50000.0, summary.ProductSales[0].Revenue)
+	}
+	assert.Equal(t, 2, summary.TotalCups)
+	if assert.Len(t, summary.TopProducts, 1) {
+		assert.Equal(t, 2, summary.TopProducts[0].Sales)
+	}
+}
+
 // TestReportUsecase_GetDashboardSummary_ExcludesBahanBakuFromExpenses verifies BUG-007:
 // Bahan Baku (HPP) dicatat di InventoryPurchases, tidak dihitung ganda di TotalExpenses
 // maupun NetProfit Dashboard Summary, sehingga selaras dengan Laporan Laba Rugi.
@@ -262,7 +313,12 @@ func TestReportUsecase_GetDashboardSummary_ExcludesBahanBakuFromExpenses(t *test
 	defer func() { sqlDB, _ := db.DB(); sqlDB.Close() }()
 	uc := createReportUsecase(db)
 
+	// Pakai tengah hari waktu lokal: SQLite mengonversi offset zona waktu ke UTC
+	// pada DATE(), sehingga timestamp 00:00–06:59 WIB terbaca sebagai tanggal
+	// kemarin dan membuat test flaky bila dijalankan dini hari.
 	now := time.Now()
+	now = time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, now.Location())
+
 	order := &models.Order{
 		OutletID:      1,
 		OrderNumber:   "ORD-HPP-001",

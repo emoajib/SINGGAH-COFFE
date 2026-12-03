@@ -95,3 +95,37 @@ func TestAuthMiddleware_RejectsUnknownOutlet(t *testing.T) {
 	w, _ := doAuthRequest(db, token, "99")
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
+
+// BUG-029: pada instalasi SATU outlet, owner global (outlet_id = 0) tanpa
+// header X-Outlet-ID tidak boleh menghasilkan outlet_id = 0. Dulu transaksi
+// yang dibuat tercatat tanpa outlet sehingga hilang dari laporan per outlet.
+func TestAuthMiddleware_GlobalOwnerSingleOutlet_FallsBackToOutlet(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	jwt.Init("test-secret-a2", nil)
+
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.User{}, &models.Outlet{}))
+
+	// Hanya satu outlet.
+	require.NoError(t, db.Create(&models.Outlet{Name: "Satu-satunya", Code: "satu"}).Error)
+
+	owner := models.User{Name: "Owner", Email: "owner@test.local", Password: "x", Role: "owner", OutletID: 0}
+	require.NoError(t, db.Create(&owner).Error)
+	token, err := jwt.GenerateToken(owner.ID, owner.Name, owner.Email, owner.Role, 0)
+	require.NoError(t, err)
+
+	w, seen := doAuthRequest(db, token, "")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, uint(1), seen, "owner global tanpa header harus jatuh ke satu-satunya outlet")
+}
+
+// BUG-029: multi-outlet tetap membiarkan owner global memakai outlet_id = 0
+// (mode lintas outlet), karena tidak ada satu outlet yang bisa dipilih otomatis.
+func TestAuthMiddleware_GlobalOwnerMultiOutlet_KeepsZero(t *testing.T) {
+	db, token := setupAuthTest(t, 0)
+
+	w, seen := doAuthRequest(db, token, "")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, uint(0), seen)
+}
