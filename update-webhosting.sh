@@ -272,8 +272,24 @@ fi
 # 10. WAIT & HEALTH CHECK
 echo ""
 echo "🏥 Step 10: Health check..."
-sleep 5
-HEALTH=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/health 2>/dev/null || echo "000")
+# Shared hosting bisa menolak fork sesaat, jadi curl bisa gagal walau backend
+# sehat. Retry beberapa kali dan jangan menggabungkan "000" dua kali
+# (dulu menghasilkan pesan menyesatkan "HTTP 000000").
+health_code() {
+    local url="$1"
+    local code=""
+    for _ in 1 2 3 4 5; do
+        code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "$url" 2>/dev/null) || code="000"
+        if [ "$code" = "200" ]; then
+            printf '%s' "$code"
+            return 0
+        fi
+        sleep 2
+    done
+    printf '%s' "${code:-000}"
+}
+
+HEALTH=$(health_code http://localhost:8080/health)
 if [ "$HEALTH" = "200" ]; then
     echo "   ✅ Health check PASSED (HTTP 200)"
 else
@@ -287,7 +303,7 @@ else
 fi
 # Also check web proxy via public domain
 # Vetted by AI - Manual Review Required by Senior Engineer/Manager
-WEB_HEALTH=$(curl -s -o /dev/null -w "%{http_code}" https://sosiomen.com/health 2>/dev/null || echo "000")
+WEB_HEALTH=$(health_code https://sosiomen.com/health)
 echo "   Web proxy health: HTTP $WEB_HEALTH (https://sosiomen.com/health)"
 
 # 11. CLEANUP OLD BACKUPS (keep last 5)
