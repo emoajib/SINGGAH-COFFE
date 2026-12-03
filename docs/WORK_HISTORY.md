@@ -205,6 +205,21 @@ Perbaikan:
 
 Guardrail baru: lihat nomor 29–30 di atas.
 
+## Verifikasi Data Repair BUG-029 — 2026-12-04
+
+Diagnosa phpMyAdmin (01–04 Des 2026, status Completed):
+- `outlet_kosong = 0`: 7 transaksi / Rp 109.000
+- `outlet_kosong = 1`: **73 transaksi / Rp 1.392.000** ← akar BUG-029, 73/80 transaksi tanpa outlet
+
+`SELECT COUNT(*) FROM outlets;` = **1** → data repair aman:
+```sql
+UPDATE orders SET outlet_id = 1
+WHERE (outlet_id = 0 OR outlet_id IS NULL) AND status = 'Completed';
+```
+Hasil: `sisa_outlet_kosong = 0`. Semua 73 transaksi legacy kini milik outlet 1 dan ikut terhitung di semua blok dashboard (konsisten), termasuk laporan per outlet & bagi hasil.
+
+Setelah deploy `2f358e8` (query konsisten) + data repair di atas, Total Penjualan dan Detail per Menu pada dashboard filter 01–04 Des sudah berbasis data yang sama.
+
 --- 
 
 ## Pelajaran / Guardrail Umum (jangan diulang)
