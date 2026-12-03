@@ -112,8 +112,8 @@ func (h *CashRegisterHandler) UpdateCashRegister(c *gin.Context) {
 	}
 
 	cashRegister := &entity.CashRegister{
-		ID:     uint(id),
-		Notes:  req.Notes,
+		ID:    uint(id),
+		Notes: req.Notes,
 	}
 
 	result, err := h.cashRegisterUsecase.UpdateCashRegister(cashRegister)

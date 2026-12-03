@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
-	"strconv"
-	"strings"
-	"time"
+	"singgah-pos-backend/internal/config"
 	"singgah-pos-backend/internal/delivery/request"
 	"singgah-pos-backend/internal/usecase"
+	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -130,12 +130,6 @@ func (h *ProductHandler) DeleteProduct(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "Product deleted successfully"})
 }
 
-var allowedImageTypes = map[string]bool{
-	"image/jpeg": true,
-	"image/png":  true,
-	"image/webp": true,
-}
-
 func (h *ProductHandler) UploadProductImage(c *gin.Context) {
 	file, err := c.FormFile("image")
 	if err != nil {
@@ -143,11 +137,7 @@ func (h *ProductHandler) UploadProductImage(c *gin.Context) {
 		return
 	}
 
-	if file.Size > 10<<20 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "File too large (max 10MB)"})
-		return
-	}
-
+	header := make([]byte, 512)
 	f, err := file.Open()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read file"})
@@ -155,27 +145,22 @@ func (h *ProductHandler) UploadProductImage(c *gin.Context) {
 	}
 	defer f.Close()
 
-	buf := make([]byte, 512)
-	if _, err := f.Read(buf); err != nil {
+	n, err := f.Read(header)
+	if err != nil && n == 0 {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read file"})
 		return
 	}
 
-	mimeType := http.DetectContentType(buf)
-	if !allowedImageTypes[mimeType] {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid file type. Only JPEG, PNG, WebP allowed"})
+	// F-03: validasi ukuran + tipe konten gambar dari isi berkas (bukan header klien).
+	if err := validateImageUpload(file.Size, maxProductImageBytes, header[:n]); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	extension := filepath.Ext(file.Filename)
-	ext := strings.ToLower(extension)
-	allowedExts := map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".webp": true}
-	if !allowedExts[ext] {
-		ext = ".jpg"
-	}
+	ext := safeImageExtension(file.Filename, ".jpg")
 
 	newFilename := fmt.Sprintf("product_%d%s", time.Now().Unix(), ext)
-	savePath := filepath.Join("uploads/products", newFilename)
+	savePath := filepath.Join(config.UploadsDir(), "products", newFilename)
 
 	if err := c.SaveUploadedFile(file, savePath); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save file"})

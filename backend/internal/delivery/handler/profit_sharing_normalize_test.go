@@ -9,9 +9,9 @@ import (
 // attendance sebagai OBJEK JSON, sedangkan parser lama hanya terima string.
 func TestNormalizeAttendance_Forms(t *testing.T) {
 	cases := []struct {
-		name  string
-		raw   string
-		want  string
+		name string
+		raw  string
+		want string
 	}{
 		{"objek dari modal", `{"2026-10-01":[1,2],"2026-10-02":[1]}`, `{"2026-10-01":[1,2],"2026-10-02":[1]}`},
 		{"string lama", `"{\"2026-10-01\":[1]}"`, `{"2026-10-01":[1]}`},

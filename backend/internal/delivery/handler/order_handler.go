@@ -204,5 +204,3 @@ func (h *OrderHandler) GetUnpaidOrders(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, orders)
 }
-
-

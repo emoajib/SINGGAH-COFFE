@@ -72,7 +72,6 @@ func (h *ProductionTargetHandler) GetDailyTarget(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"daily_target": resp})
 }
 
-
 // DownloadTemplate returns a CSV template for production targets.
 func (h *ProductionTargetHandler) DownloadTemplate(c *gin.Context) {
 	products, err := h.uc.GetTemplateProducts()

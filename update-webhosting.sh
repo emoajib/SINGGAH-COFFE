@@ -219,6 +219,26 @@ else
     echo "   ⚠️ No uploads backup to restore"
 fi
 
+# F-03: direktori upload tidak boleh mengeksekusi skrip (idempoten).
+if [ ! -f "$PROJ_DIR/uploads/.htaccess" ]; then
+    cat > "$PROJ_DIR/uploads/.htaccess" <<'UPLOADHTACCESS'
+RemoveHandler .php .phtml .php3 .php4 .php5 .php7 .php8 .phps .pl .py .cgi .sh .asp .aspx .jsp
+RemoveType .php .phtml .php3 .php4 .php5 .php7 .php8 .phps .pl .py .cgi
+<IfModule mod_authz_core.c>
+    <FilesMatch "(?i)\.(php|phtml|php[0-9]|phps|pl|py|cgi|sh|asp|aspx|jsp)$">
+        Require all denied
+    </FilesMatch>
+</IfModule>
+<IfModule !mod_authz_core.c>
+    <FilesMatch "(?i)\.(php|phtml|php[0-9]|phps|pl|py|cgi|sh|asp|aspx|jsp)$">
+        Order allow,deny
+        Deny from all
+    </FilesMatch>
+</IfModule>
+UPLOADHTACCESS
+    echo "   ✅ uploads/.htaccess (tolak eksekusi skrip) dibuat"
+fi
+
 # 7. DEPLOY FRONTEND, .htaccess & api-proxy.php ke web root
 echo ""
 echo "🌐 Step 7: Deploying frontend, .htaccess & api-proxy.php to web root..."

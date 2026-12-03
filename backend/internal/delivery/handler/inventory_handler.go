@@ -38,8 +38,8 @@ func (h *InventoryHandler) GetLowStockAlerts(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"count":   len(alerts),
-		"alerts":  alerts,
+		"count":  len(alerts),
+		"alerts": alerts,
 	})
 }
 
@@ -83,7 +83,6 @@ func (h *InventoryHandler) CreateIngredient(c *gin.Context) {
 
 	c.JSON(http.StatusCreated, result)
 }
-
 
 func (h *InventoryHandler) UpdateIngredient(c *gin.Context) {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 64)

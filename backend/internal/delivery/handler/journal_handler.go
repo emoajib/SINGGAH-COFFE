@@ -188,12 +188,12 @@ func (h *JournalHandler) GetBalanceSheet(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"assets":           assets,
-		"liabilities":      liabilities,
-		"equity":           equity,
-		"total_assets":     totalAssets,
+		"assets":            assets,
+		"liabilities":       liabilities,
+		"equity":            equity,
+		"total_assets":      totalAssets,
 		"total_liabilities": totalLiabilities,
-		"total_equity":     totalEquity,
+		"total_equity":      totalEquity,
 	})
 }
 
@@ -272,12 +272,12 @@ func (h *JournalHandler) GetCashFlow(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"operating":      operating,
-		"investing":      investing,
-		"financing":      financing,
-		"net_operating":  netOperating,
-		"net_investing":  netInvesting,
-		"net_financing":  netFinancing,
+		"operating":     operating,
+		"investing":     investing,
+		"financing":     financing,
+		"net_operating": netOperating,
+		"net_investing": netInvesting,
+		"net_financing": netFinancing,
 	})
 }
 

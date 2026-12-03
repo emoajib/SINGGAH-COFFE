@@ -37,6 +37,19 @@ jobs:
           cd web-dashboard
           npm audit --audit-level=high || true
 
+  secrets-scan:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # F-06: blokir push yang membawa rahasia (API key, password, token).
+      # Pemindaian dilakukan pada isi repo di HEAD (--no-git) agar tidak
+      # menggali commit lama yang kredensialnya sudah dirotasi di 47e970f.
+      - name: gitleaks (working tree)
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest detect \
+            --source=/repo --no-git --no-banner --redact --verbose
+
   commit-lint:
     name: Conventional Commit Lint
     runs-on: ubuntu-latest
@@ -224,7 +237,7 @@ jobs:
   publish-deploy-package:
     name: Build & Publish deploy.tar.gz
     runs-on: ubuntu-latest
-    needs: [commit-lint, shared-hosting-constraints, backend-check, web-dashboard-check, bug-registry-validation]
+    needs: [commit-lint, secrets-scan, shared-hosting-constraints, backend-check, web-dashboard-check, bug-registry-validation]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write

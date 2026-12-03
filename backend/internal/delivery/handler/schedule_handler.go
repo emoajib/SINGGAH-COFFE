@@ -172,10 +172,10 @@ func (h *ScheduleHandler) DeleteRequest(c *gin.Context) {
 }
 func (h *ScheduleHandler) GenerateMonth(c *gin.Context) {
 	var req struct {
-		Bulan            string `json:"bulan" binding:"required"`
-		Status           string `json:"status"`
-		LiburAkhirPekan  bool   `json:"libur_akhir_pekan"`
-		TerapkanRequest  *bool  `json:"terapkan_request"`
+		Bulan           string `json:"bulan" binding:"required"`
+		Status          string `json:"status"`
+		LiburAkhirPekan bool   `json:"libur_akhir_pekan"`
+		TerapkanRequest *bool  `json:"terapkan_request"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "bulan wajib diisi (YYYY-MM)"})
@@ -214,4 +214,3 @@ func (h *ScheduleHandler) QuickSetDay(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "jadwal berhasil diperbarui"})
 }
-

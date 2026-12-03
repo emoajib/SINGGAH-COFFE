@@ -56,4 +56,3 @@ func getUserRole(c *gin.Context) string {
 	}
 	return ""
 }
-

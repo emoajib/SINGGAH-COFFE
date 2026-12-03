@@ -1,0 +1,18 @@
+# Direktori ini hanya boleh berisi berkas statis (gambar unggahan).
+# F-03: tolak eksekusi skrip apa pun seandainya ada berkas berbahaya yang lolos
+# validasi backend. Fail-closed, tanpa direktif Options agar aman di shared
+# hosting yang membatasi AllowOverride.
+RemoveHandler .php .phtml .php3 .php4 .php5 .php7 .php8 .phps .pl .py .cgi .sh .asp .aspx .jsp
+RemoveType .php .phtml .php3 .php4 .php5 .php7 .php8 .phps .pl .py .cgi
+
+<IfModule mod_authz_core.c>
+    <FilesMatch "(?i)\.(php|phtml|php[0-9]|phps|pl|py|cgi|sh|asp|aspx|jsp)$">
+        Require all denied
+    </FilesMatch>
+</IfModule>
+<IfModule !mod_authz_core.c>
+    <FilesMatch "(?i)\.(php|phtml|php[0-9]|phps|pl|py|cgi|sh|asp|aspx|jsp)$">
+        Order allow,deny
+        Deny from all
+    </FilesMatch>
+</IfModule>

@@ -3,6 +3,18 @@
 
 $backend = getenv('SINGGAH_BACKEND_URL') ?: 'http://127.0.0.1:8080';
 $uri = $_SERVER['REQUEST_URI'];
+
+// F-03: tolak body yang terlalu besar sebelum diteruskan ke backend.
+// Batas ini selaras dengan post_max_size/upload_max_filesize di .htaccess (16M)
+// dan batas per-jenis berkas di backend (foto produk 5MB, logo 2MB).
+$maxRequestBodyBytes = 16 * 1024 * 1024;
+if (isset($_SERVER['CONTENT_LENGTH']) && (int) $_SERVER['CONTENT_LENGTH'] > $maxRequestBodyBytes) {
+    http_response_code(413);
+    header('Content-Type: application/json');
+    echo json_encode(array('error' => 'Berkas terlalu besar (maksimal 16MB)'));
+    exit;
+}
+
 $path = parse_url($uri, PHP_URL_PATH);
 if ($path === null || $path === false) {
     $path = '/';

@@ -2,13 +2,14 @@ package handler
 
 import (
 	"fmt"
+	"golang.org/x/image/draw"
+	_ "golang.org/x/image/webp"
 	"image"
 	"image/color"
 	_ "image/gif"
 	_ "image/jpeg"
 	"image/png"
-	_ "golang.org/x/image/webp"
-	"golang.org/x/image/draw"
+	"log"
 	"math"
 	"net/http"
 	"os"
@@ -61,19 +62,19 @@ func (h *SettingsHandler) GetSettings(c *gin.Context) {
 }
 
 var cashierAllowedSettings = map[string]bool{
-	"outlet_name":         true,
-	"outlet_phone":        true,
-	"outlet_address":      true,
-	"outlet_description":  true,
-	"outlet_logo_url":     true,
-	"tax_percentage":      true,
-	"service_charge":      true,
-	"printer_connection":  true,
-	"printer_ip":          true,
+	"outlet_name":               true,
+	"outlet_phone":              true,
+	"outlet_address":            true,
+	"outlet_description":        true,
+	"outlet_logo_url":           true,
+	"tax_percentage":            true,
+	"service_charge":            true,
+	"printer_connection":        true,
+	"printer_ip":                true,
 	"printer_bluetooth_address": true,
-	"printer_width":       true,
-	"auto_print":          true,
-	"enable_stock_alerts": true,
+	"printer_width":             true,
+	"auto_print":                true,
+	"enable_stock_alerts":       true,
 }
 
 func filterSettingsByRole(role string, settings []entity.Setting) []entity.Setting {
@@ -114,18 +115,12 @@ func (h *SettingsHandler) UpdateSettings(c *gin.Context) {
 func (h *SettingsHandler) UploadLogo(c *gin.Context) {
 	file, err := c.FormFile("logo")
 	if err != nil {
-		ct := c.GetHeader("Content-Type")
-		cl := c.GetHeader("Content-Length")
-		fmt.Printf("[upload-logo] err=%v | Content-Type=%q | Content-Length=%s\n", err, ct, cl)
-		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("No file uploaded: %v", err)})
+		log.Printf("[upload-logo] form file tidak terbaca: %v", err)
+		c.JSON(http.StatusBadRequest, gin.H{"error": "No file uploaded"})
 		return
 	}
 
-	if file.Size > 2<<20 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "File too large (max 2MB)"})
-		return
-	}
-
+	header := make([]byte, 512)
 	f, err := file.Open()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read file"})
@@ -133,25 +128,19 @@ func (h *SettingsHandler) UploadLogo(c *gin.Context) {
 	}
 	defer f.Close()
 
-	buf := make([]byte, 512)
-	if _, err := f.Read(buf); err != nil {
+	n, err := f.Read(header)
+	if err != nil && n == 0 {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read file"})
 		return
 	}
 
-	mimeType := http.DetectContentType(buf)
-	allowedLogoTypes := map[string]bool{"image/jpeg": true, "image/png": true, "image/webp": true}
-	if !allowedLogoTypes[mimeType] {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid file type. Only JPEG, PNG, WebP allowed"})
+	// F-03: validasi ukuran + tipe konten gambar dari isi berkas (bukan header klien).
+	if err := validateImageUpload(file.Size, maxLogoImageBytes, header[:n]); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	extension := filepath.Ext(file.Filename)
-	ext := strings.ToLower(extension)
-	allowedExts := map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".webp": true}
-	if !allowedExts[ext] {
-		ext = ".png"
-	}
+	ext := safeImageExtension(file.Filename, ".png")
 
 	newFilename := fmt.Sprintf("logo_%d%s", time.Now().Unix(), ext)
 	savePath := filepath.Join(config.UploadsDir(), "logo", newFilename)
@@ -176,7 +165,7 @@ func (h *SettingsHandler) UploadLogo(c *gin.Context) {
 
 	// Persist atomically so in-app logo + PWA icon stay synchronised in one action.
 	if err := h.settingsUsecase.Update(entity.SettingMap{"outlet_logo_url": url}); err != nil {
-		fmt.Printf("[upload-logo] failed to persist outlet_logo_url: %v\n", err)
+		log.Printf("[upload-logo] failed to persist outlet_logo_url: %v", err)
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -297,4 +286,3 @@ func generatePWAIconFileFromImage(src image.Image, destPath string) error {
 	defer out.Close()
 	return png.Encode(out, canvas)
 }
-

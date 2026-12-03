@@ -4,6 +4,17 @@ php_value max_execution_time 600
 php_value post_max_size 16M
 php_value upload_max_filesize 16M
 
+# Header keamanan dasar (F-05). CSP belum diaktifkan karena dashboard Next.js
+# memakai inline script; perlu uji terpisah sebelum dipasang.
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+    # HSTS hanya untuk koneksi HTTPS
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=HTTPS
+</IfModule>
+
 RewriteEngine On
 
 # Service worker & manifest – DISABLE cache (force update)
