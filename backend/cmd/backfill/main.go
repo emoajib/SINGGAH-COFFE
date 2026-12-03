@@ -70,7 +70,7 @@ func main() {
 	doAccounts := flag.Bool("accounts", false, "Phase 0.5: Seed PSAK accounts per outlet")
 	doOrders := flag.Bool("orders", false, "Phase 1: Backfill completed orders")
 	doExpenses := flag.Bool("expenses", false, "Phase 2: Backfill expenses + inventory auto-expenses")
-doVoids := flag.Bool("voids", false, "Phase 3: Backfill voided orders (original + reversal)")
+	doVoids := flag.Bool("voids", false, "Phase 3: Backfill voided orders (original + reversal)")
 	doPeriods := flag.Bool("periods", false, "Phase 4: Backfill profit-sharing period journals (kasbon, beban gaji, prive owner)")
 	syncTotal := flag.Bool("sync-total", false, "Sync orders.total_amount to match SUM(order_items.price * quantity)")
 	outletID := flag.Uint("outlet-id", 0, "Outlet ID to backfill (0 = all outlets)")
@@ -329,11 +329,12 @@ func backfillOrders(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
 			continue
 		}
 		kas := accounts["1101"]
-	_hpp := accounts["5101"]
+		_hpp := accounts["5101"]
 		rev := accounts["4101"]
 
 		offset := 0
 		processed := 0
+		scanned := 0
 		for {
 			rows, err := db.Query(
 				"SELECT id, total_amount, payment_method, payment_status, status, order_time, outlet_id FROM orders WHERE outlet_id = ? AND status = 'Completed' AND payment_status = 'Paid' ORDER BY id ASC LIMIT ? OFFSET ?",
@@ -345,6 +346,7 @@ func backfillOrders(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
 			}
 
 			for rows.Next() {
+				scanned++
 				var o orderRow
 				if err := rows.Scan(&o.ID, &o.TotalAmount, &o.PaymentMethod, &o.PaymentStatus, &o.Status, &o.OrderTime, &o.OutletID); err != nil {
 					log.Printf("Outlet %d: scan order failed: %v", oid, err)
@@ -421,7 +423,7 @@ func backfillOrders(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
 			}
 			rows.Close()
 
-			if processed == 0 {
+			if scanned < limit {
 				break
 			}
 			offset += limit
@@ -448,6 +450,7 @@ func backfillExpenses(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
 
 		offset := 0
 		processed := 0
+		scanned := 0
 		for {
 			rows, err := db.Query(
 				"SELECT id, title, amount, category, date, outlet_id FROM expenses WHERE outlet_id = ? ORDER BY id ASC LIMIT ? OFFSET ?",
@@ -459,6 +462,7 @@ func backfillExpenses(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
 			}
 
 			for rows.Next() {
+				scanned++
 				var e expenseRow
 				if err := rows.Scan(&e.ID, &e.Title, &e.Amount, &e.Category, &e.Date, &e.OutletID); err != nil {
 					log.Printf("Outlet %d: scan expense failed: %v", oid, err)
@@ -497,7 +501,7 @@ func backfillExpenses(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
 			}
 			rows.Close()
 
-			if processed == 0 {
+			if scanned < limit {
 				break
 			}
 			offset += limit
@@ -525,6 +529,7 @@ func backfillVoids(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
 
 		offset := 0
 		processed := 0
+		scanned := 0
 		for {
 			rows, err := db.Query(
 				"SELECT id, total_amount, order_time, outlet_id FROM orders WHERE outlet_id = ? AND status = 'Void' ORDER BY id ASC LIMIT ? OFFSET ?",
@@ -536,6 +541,7 @@ func backfillVoids(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
 			}
 
 			for rows.Next() {
+				scanned++
 				var o orderRow
 				if err := rows.Scan(&o.ID, &o.TotalAmount, &o.OrderTime, &o.OutletID); err != nil {
 					log.Printf("Outlet %d: scan void failed: %v", oid, err)
@@ -624,7 +630,7 @@ func backfillVoids(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
 			}
 			rows.Close()
 
-			if processed == 0 {
+			if scanned < limit {
 				break
 			}
 			offset += limit
@@ -633,12 +639,25 @@ func backfillVoids(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
 	}
 }
 
+// peopleByPeriodQuery mengambil seluruh penerima bagi hasil pada satu periode.
+// PENTING (BUG-013b): tabel profit_sharing_people TIDAK memiliki kolom outlet_id.
+// Cakupan outlet dijamin oleh profit_sharing_periods.outlet_id, jadi query ini
+// hanya boleh memfilter period_id (tepat satu placeholder).
+const peopleByPeriodQuery = "SELECT id, name, role, amount, cashbon_reduction FROM profit_sharing_people WHERE period_id = ?"
+
+// isValidPeriodEnd menolak period_end nol/rusak (mis. 0000-00-00) agar tidak
+// pernah membuat jurnal dengan tanggal tidak valid.
+func isValidPeriodEnd(t time.Time) bool {
+	return !t.IsZero() && t.Year() >= 2000
+}
+
 // backfillProfitSharingPeriods merekonstruksi jurnal PSAK untuk periode bagi hasil
 // yang sudah dibayar (status "paid") sebelum outbox PSAK ada (BUG-013b).
 // Membuat jurnal untuk:
 //   - Barista: DR 5202 Beban Gaji / CR 1101 Kas (jatah bersih)
 //   - Kasbon barista: DR 5202 Beban Gaji / CR 1106 Piutang Karyawan (potongan)
 //   - Owner: DR 3103 Prive / CR 1101 Kas (pembagian owner)
+//
 // Idempoten: skip jika sudah ada entri journal dengan source_type="profit_sharing_period" dan source_id=period.ID.
 func backfillProfitSharingPeriods(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
 	log.Println("=== Phase 4: Backfilling profit-sharing period journals ===")
@@ -660,6 +679,7 @@ func backfillProfitSharingPeriods(db *sql.DB, filterOutlet uint, limit int, dryR
 
 		offset := 0
 		processed := 0
+		scanned := 0
 		for {
 			rows, err := db.Query(
 				"SELECT id, period_end, keeper_amount, owner_amount, status FROM profit_sharing_periods WHERE outlet_id = ? AND status = 'paid' ORDER BY id ASC LIMIT ? OFFSET ?",
@@ -671,6 +691,7 @@ func backfillProfitSharingPeriods(db *sql.DB, filterOutlet uint, limit int, dryR
 			}
 
 			for rows.Next() {
+				scanned++
 				var periodID uint
 				var periodEnd time.Time
 				var keeperAmount, ownerAmount float64
@@ -685,13 +706,22 @@ func backfillProfitSharingPeriods(db *sql.DB, filterOutlet uint, limit int, dryR
 					continue
 				}
 
+				// period_end 0000-00-00 / tidak valid menandakan periode rusak
+				// (mis. sisa data lama). Jangan buat jurnal dengan tanggal nol.
+				if !isValidPeriodEnd(periodEnd) {
+					log.Printf("Outlet %d: skip period %d (period_end tidak valid: %s)", oid, periodID, periodEnd.Format("2006-01-02"))
+					continue
+				}
+
 				var items []journalItem
 				desc := fmt.Sprintf("Bagi hasil periode #%d", periodID)
 
-				// Ambil semua orang dalam periode ini
+				// Ambil semua orang dalam periode ini.
+				// Catatan: profit_sharing_people tidak punya kolom outlet_id,
+				// cakupan outlet sudah dijamin oleh profit_sharing_periods.outlet_id.
 				personRows, err := db.Query(
-					"SELECT id, name, role, amount, cashbon_reduction FROM profit_sharing_people WHERE period_id = ? AND outlet_id = ?",
-					periodID, oid,
+					peopleByPeriodQuery,
+					periodID,
 				)
 				if err != nil {
 					log.Printf("Outlet %d: query people for period %d failed: %v", oid, periodID, err)
@@ -791,7 +821,7 @@ func backfillProfitSharingPeriods(db *sql.DB, filterOutlet uint, limit int, dryR
 			}
 			rows.Close()
 
-			if processed == 0 {
+			if scanned < limit {
 				break
 			}
 			offset += limit
@@ -799,4 +829,3 @@ func backfillProfitSharingPeriods(db *sql.DB, filterOutlet uint, limit int, dryR
 		log.Printf("Outlet %d: backfilled %d profit-sharing periods", oid, processed)
 	}
 }
-
