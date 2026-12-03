@@ -150,6 +150,40 @@ Guardrail baru:
 
 ---
 
+## Rekonsiliasi Angka Dashboard (BUG-029 / BUG-030) — 2026-12-04
+
+Gejala yang dilaporkan owner: satu layar dashboard menampilkan angka yang saling bertentangan.
+
+| Blok | Angka | Sumber (sebelum fix) |
+|------|-------|----------------------|
+| Total Penjualan (Periode) | Rp 1.435.000 / 77 transaksi | `GetTotalSalesRange` + `CountRange` (GORM, `scopeOutlet` ikut `outlet_id = 0/NULL`) |
+| Detail Penjualan per Menu | 10 cup / Rp 109.000 | RAW SQL `outletWhere` strict (`o.outlet_id = ?`) |
+| Top Selling Items | 905 / 897 sold | `GetTopProducts` **tanpa filter tanggal** |
+| Menu Engineering (BCG) | 5 / 3 / 1 / 1 cup | `GetProductSalesVolume` (period, strict outlet) |
+
+Root cause:
+
+1. **BUG-029** — dua definisi scope outlet. Query GORM memakai `scopeOutlet()` yang menyertakan baris legacy `outlet_id = 0 / NULL`; query RAW SQL memakai `outletWhere()` yang strict. Populasi data berbeda → total dan rincian tidak mungkin cocok. Diperparah `AuthMiddleware`: owner global (`outlet_id = 0`) tanpa header `X-Outlet-ID` menulis order baru dengan `outlet_id = 0`, sehingga transaksi baru pun "hilang" dari laporan per outlet.
+2. **BUG-030** — `GetTopProducts()` tidak menerima parameter tanggal sama sekali, padahal kartu UI berlabel "today"/periode. `GetCategoryBreakdown()` sama.
+
+Perbaikan:
+
+- `outletWhere()` kini identik dengan `scopeOutlet()` (`= ? OR = 0 OR IS NULL`) + test paritas.
+- `GetTopProducts(limit, start, end, ...)` dan `GetCategoryBreakdown(start, end, ...)`; semua query menu memakai konstanta dengan filter tanggal yang sama (`DATE(COALESCE(order_time, created_at))`), diuji `TestMenuQueries_UseSameDateFilter`.
+- Owner global pada instalasi **satu outlet** otomatis memakai outlet tersebut (bukan 0); multi-outlet tetap mode lintas outlet.
+- Label kartu Top Selling mengikuti periode terpilih, bukan hard-code "today".
+- Test `TestReportUsecase_ExcludesBahanBaku…` dibuat tidak flaky: SQLite mengonversi offset TZ ke UTC pada `DATE()`, sehingga timestamp dini hari (00:00–06:59 WIB) terbaca tanggal kemarin. Test memakai tengah hari lokal.
+
+Belum diverifikasi terhadap data produksi (perlu query manual): berapa banyak `orders.outlet_id = 0/NULL` pada 1–4 Des 2026. Kalau ada, data itu sekarang ikut terhitung di semua blok (konsisten), tetapi tetap perlu dibersihkan agar laporan per outlet benar.
+
+Guardrail baru:
+
+26. **Satu definisi scope outlet**: setiap query baru (GORM maupun RAW) wajib memakai `scopeOutlet()` / `outletWhere()`. Jangan menulis `outlet_id = ?` sendiri.
+27. **Satu definisi periode**: semua blok dalam satu layar dashboard wajib menerima `start`/`end` yang sama. Query tanpa filter tanggal hanya boleh untuk data referensi (mis. daftar produk), bukan agregat penjualan.
+28. **Jangan percaya label UI**: kalau label menulis "today"/"periode", buktikan dengan test bahwa query-nya memang memakai tanggal.
+
+---
+
 ## Pelajaran / Guardrail Umum (jangan diulang)
 
 1. **JOIN + ORDER BY**: selalu kualifikasi kolom (`table.column`) saat query JOIN; `id` sering ambigu.
