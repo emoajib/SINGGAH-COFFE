@@ -129,6 +129,27 @@ Wajib diperbarui setiap kali menyelesaikan satu item (fix/feature) sebelum commi
 
 ---
 
+## Iterasi Keamanan Lanjutan (F-03..F-06) — 2026-12-03/04
+
+| Item | Temuan | Perbaikan | Commit |
+|------|--------|-----------|--------|
+| F-01 rate limit login | Sudah ada (bukan celah) | Diverifikasi: `LoginRateLimiter()` + `RequestBodySizeLimiter(8KB)` | verifikasi |
+| F-02 role owner bagi hasil | Sudah ada (bukan celah) | Diverifikasi: semua mutasi `RoleMiddleware("owner")` | verifikasi |
+| F-03 upload | Batas 10MB, ekstensi tak dicek ulang, `uploads` di dalam webroot | `validateImageUpload` (5MB/2MB, MIME dari isi), `safeImageExtension`, `uploads/.htaccess`, proxy 413 | `3aa242b` |
+| F-04 log | Ada debug printf upload logo | Dihapus; audit menunjukkan tidak ada log berisi field request | `3aa242b` |
+| F-05 header | Tidak ada | nosniff, SAMEORIGIN, Referrer-Policy, Permissions-Policy, HSTS (HTTPS) | `3aa242b` |
+| F-06 CI | Tanpa secrets scan | Job `Secret Scan (gitleaks)` memblokir deploy | `3aa242b` |
+
+Guardrail baru:
+
+21. **Upload**: batas ukuran + allowlist MIME **dari isi berkas** (`http.DetectContentType`), ekstensi selalu di-whitelist, nama file digenerate, dan direktori upload wajib punya `.htaccess` penolak eksekusi.
+22. **Proxy**: tolak `CONTENT_LENGTH` > 16MB di `api-proxy.php` (selaras `post_max_size`), jangan andalkan validasi backend saja.
+23. **Rahasia**: jangan pernah menaruh kredensial di skrip sementara di server; gitleaks memblokir deploy bila ada rahasia di HEAD.
+24. **Verifikasi celah lama**: dokumen review bisa kedaluwarsa — selalu cek kode sebelum menyatakan temuan masih terbuka (F-01/F-02 ternyata sudah diperbaiki).
+25. **Dependency**: `xlsx` masih menyumbang 12 high + 1 critical pada `npm audit`; `govulncheck`/`npm audit` sengaja tidak memblokir sampai library diganti (`exceljs`).
+
+---
+
 ## Pelajaran / Guardrail Umum (jangan diulang)
 
 1. **JOIN + ORDER BY**: selalu kualifikasi kolom (`table.column`) saat query JOIN; `id` sering ambigu.

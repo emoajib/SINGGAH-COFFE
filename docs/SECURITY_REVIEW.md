@@ -20,7 +20,7 @@ Hasil review keamanan terhadap sistem Singgah Coffee POS berdasarkan threat mode
 
 **Mitigasi**: Tambahkan middleware rate limit (mis. token bucket) pada endpoint login, dengan batas 5 percobaan per menit per IP.
 
-**Status**: Belum diperbaiki
+**Status**: ✅ **Sudah diperbaiki (diverifikasi ulang 2026-12-03)** — `middleware.LoginRateLimiter()` + `middleware.RequestBodySizeLimiter(8KB)` sudah terpasang di `backend/internal/routes/routes.go:64`; perilaku diuji di `internal/delivery/middleware/rate_limiter_test.go`.
 
 ---
 
@@ -32,7 +32,7 @@ Hasil review keamanan terhadap sistem Singgah Coffee POS berdasarkan threat mode
 
 **Mitigasi**: Tambahkan pengecekan `role == "owner"` di setiap endpoint mutasi bagi hasil. Manajer tetap bisa `PreviewReadOnly` dan `CreateCashbon`, tapi tidak bisa `Finalize`, `Recalculate`, `Delete`, atau `MarkAsPaid`.
 
-**Status**: Sudah sebagian diterapkan di kode (manager preview read-only), perlu verifikasi endpoint-level
+**Status**: ✅ **Sudah diperbaiki (diverifikasi ulang 2026-12-03)** — semua mutasi (`draft`, `finalize`, `mark-paid`, `recalculate`, `delete`, `people` add/remove, `leave`, `attendance`, `sync-attendance`) memakai `RoleMiddleware("owner")`; manajer hanya `GET /profit-sharing`, `GET /profit-sharing/preview-readonly`, dan `GET /profit-sharing/:id/people` (read-only).
 
 ---
 
@@ -50,7 +50,14 @@ Hasil review keamanan terhadap sistem Singgah Coffee POS berdasarkan threat mode
 5. Jangan izinkan eksekusi berkas di direktori upload
 6. Pertimbangkan scan malware jika relevan
 
-**Status**: Belum diperbaiki
+**Status**: ✅ **Sudah diperbaiki (2026-12-03, commit `3aa242b`)**:
+- `validateImageUpload()` memeriksa ukuran + tipe konten (`http.DetectContentType`) dari isi berkas, bukan header klien.
+- Batas: foto produk **5MB**, logo **2MB** (dulu 10MB/2MB).
+- `safeImageExtension()` memaksa ekstensi aman; `.php/.phtml/.cgi/.sh/.asp` tidak pernah dipakai.
+- Nama berkas selalu digenerate (`product_<ts>`, `logo_<ts>`).
+- `uploads/.htaccess` menolak eksekusi skrip (`RemoveHandler` + `FilesMatch` deny) dan dibuat idempoten oleh `update-webhosting.sh`.
+- `api-proxy.php` menolak body > 16MB dengan HTTP 413.
+- Catatan: `public_html/uploads` adalah symlink ke `~/singgah-pos/uploads`; direktif `.htaccess` di dalamnya berlaku selama `AllowOverride` mengizinkan `FileInfo`/`AuthConfig` (default hosting ini).
 
 ---
 
@@ -62,7 +69,7 @@ Hasil review keamanan terhadap sistem Singgah Coffee POS berdasarkan threat mode
 
 **Mitigasi**: Review semua `log.Printf` dan `fmt.Sprintf` dalam log, pastikan tidak mencakup data pribadi. Gunakan placeholder untuk data sensitif.
 
-**Status**: Perlu review kode menyeluruh
+**Status**: ✅ **Sudah direview (2026-12-03, commit `3aa242b`)** — tidak ada `log.Printf` yang mencetak field request (nama/telepon/email/payload); log hanya berisi error value, method, dan path. Debug `fmt.Printf("[upload-logo] Content-Type/Content-Length")` dihapus dan diganti `log.Printf` minimal. Guardrail: jangan log body request atau field pelanggan.
 
 ---
 
@@ -79,7 +86,7 @@ Hasil review keamanan terhadap sistem Singgah Coffee POS berdasarkan threat mode
 4. Atur `X-Content-Type-Options: nosniff`
 5. Atur `X-Frame-Options: DENY` atau `SAMEORIGIN`
 
-**Status**: Belum diterapkan
+**Status**: ✅ **Sudah diperbaiki (2026-12-03, commit `3aa242b`)** — `.htaccess` kini mengirim `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` (geolocation/microphone/camera dimatikan), dan `Strict-Transport-Security` hanya pada HTTPS. **CSP belum diaktifkan** karena dashboard Next.js memakai inline script — perlu uji terpisah sebelum dipasang.
 
 ---
 
@@ -94,7 +101,7 @@ Hasil review keamanan terhadap sistem Singgah Coffee POS berdasarkan threat mode
 2. Tambahkan step `npm audit` dan `go vulncheck` untuk dependensi
 3. Buat step gagal jika ditemukan rahasia atau kerentanan kritis
 
-**Status**: Security scan sudah ada di CI (govulncheck + npm audit), perlu verifikasi apakah secrets scan juga ada
+**Status**: ⚠️ **Sebagian diperbaiki (2026-12-03, commit `3aa242b`)** — job `Secret Scan (gitleaks)` ditambahkan dan **memblokir** `publish-deploy-package`. Pemindaian sengaja memakai `--no-git` (isi repo di HEAD) karena commit historis pernah memuat kredensial yang sudah dirotasi di `47e970f`. `govulncheck` dan `npm audit` tetap **informasional** (`continue-on-error`) karena ada 12 high + 1 critical dari dependensi `xlsx` — lihat hutang teknis di bawah.
 
 ---
 
@@ -118,12 +125,13 @@ Hasil review keamanan terhadap sistem Singgah Coffee POS berdasarkan threat mode
 
 | Prioritas | Aksi | Estimasi |
 |-----------|------|----------|
-| 1 | Validasi upload berkas (tipe + ukuran + di luar webroot) | 1 hari |
-| 2 | Rate limit endpoint login | 1 hari |
-| 3 | Header keamanan (CSP, HSTS, dll.) | 0.5 hari |
-| 4 | Verifikasi role owner pada setiap mutasi bagi hasil | 0.5 hari |
-| 5 | Review log untuk data pribadi | 1 hari |
-| 6 | Pemindaian rahasia di CI | 0.5 hari |
+| 1 | ~~Validasi upload berkas (tipe + ukuran + di luar webroot)~~ ✅ selesai `3aa242b` | — |
+| 2 | ~~Rate limit endpoint login~~ ✅ sudah ada | — |
+| 3 | ~~Header keamanan (HSTS, dll.)~~ ✅ selesai `3aa242b`; CSP tersisa | 0.5 hari |
+| 4 | ~~Verifikasi role owner pada setiap mutasi bagi hasil~~ ✅ terverifikasi | — |
+| 5 | ~~Review log untuk data pribadi~~ ✅ selesai | — |
+| 6 | ~~Pemindaian rahasia di CI~~ ✅ gitleaks memblokir | — |
+| 7 | Ganti `xlsx` → `exceljs`, lalu jadikan `npm audit` blocking | 1–2 hari |
 
 ---
 
@@ -131,13 +139,23 @@ Hasil review keamanan terhadap sistem Singgah Coffee POS berdasarkan threat mode
 
 | # | Pemeriksaan | Tingkat | Status |
 |---|-------------|---------|--------|
-| 1 | Tidak ada rahasia di repositori | P0 | Belum dipindai |
-| 2 | Otorisasi level objek di semua endpoint | P0 | Perlu review |
-| 3 | Upload berkas divalidasi tipe dan ukuran | P0 | Belum diperbaiki (F-03) |
-| 4 | Rate limit pada endpoint sensitif | P1 | Belum diterapkan (F-01) |
-| 5 | Header keamanan dipasang | P1 | Belum diterapkan (F-05) |
-| 6 | Log tanpa data sensitif | P1 | Perlu review (F-04) |
-| 7 | Pemindaian dependensi dan rahasia di CI | P1 | Sebagian ada, perlu secrets scan (F-06) |
+| 1 | Tidak ada rahasia di repositori | P0 | ✅ Terverifikasi (gitleaks working tree; kredensial historis dirotasi di `47e970f`) |
+| 2 | Otorisasi level objek di semua endpoint | P0 | ✅ Sudah diaudit (BUG-023, BUG-020; role gate bagi hasil lengkap) |
+| 3 | Upload berkas divalidasi tipe dan ukuran | P0 | ✅ Diperbaiki (`3aa242b`, F-03) |
+| 4 | Rate limit pada endpoint sensitif | P1 | ✅ Sudah ada (F-01) |
+| 5 | Header keamanan dipasang | P1 | ✅ Diperbaiki kecuali CSP (`3aa242b`, F-05) |
+| 6 | Log tanpa data sensitif | P1 | ✅ Direview (`3aa242b`, F-04) |
+| 7 | Pemindaian dependensi dan rahasia di CI | P1 | ⚠️ Secrets scan aktif & memblokir; dependency scan informasional (hutang `xlsx`) |
+
+---
+
+## 6. Hutang Teknis Keamanan
+
+| Item | Dampak | Rencana |
+|------|--------|---------|
+| `npm audit`: 12 high + 1 critical dari `xlsx` | Kerentanan prototype pollution/ReDoS pada library spreadsheet | Ganti `xlsx` dengan library terpelihara (mis. `exceljs`) atau isolasi parse di server, lalu naikkan `npm audit --audit-level=high` menjadi blocking |
+| CSP belum dipasang | Clickjacking/XSS mitigation belum maksimal (X-Frame-Options sudah ada) | Susun CSP longgar (nonce/hash) lalu uji dashboard + PWA sebelum diaktifkan |
+| Sejarah git memuat kredensial lama | Risiko bila repo dibocorkan (kredensial sudah dirotasi) | Opsional: `git filter-repo` + force-push terjadwal, atau biarkan dengan catatan rotasi |
 
 ---
 
