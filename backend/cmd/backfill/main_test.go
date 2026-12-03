@@ -22,6 +22,25 @@ func TestPeopleByPeriodQuery_HasNoOutletFilter(t *testing.T) {
 	}
 }
 
+// TestBackfillQueries_ExcludeSoftDeleted melindungi BUG-025: tabel memakai
+// soft delete (deleted_at), jadi setiap query backfill wajib memfilter
+// deleted_at IS NULL agar tidak membuat jurnal untuk data yang sudah dihapus.
+func TestBackfillQueries_ExcludeSoftDeleted(t *testing.T) {
+	queries := map[string]string{
+		"peopleByPeriodQuery":          peopleByPeriodQuery,
+		"ordersCompletedByOutletQuery": ordersCompletedByOutletQuery,
+		"ordersVoidByOutletQuery":      ordersVoidByOutletQuery,
+		"expensesByOutletQuery":        expensesByOutletQuery,
+		"paidPeriodsByOutletQuery":     paidPeriodsByOutletQuery,
+		"syncOrderTotalBaseQuery":      syncOrderTotalBaseQuery,
+	}
+	for name, q := range queries {
+		if !strings.Contains(q, "deleted_at IS NULL") {
+			t.Errorf("%s wajib memfilter deleted_at IS NULL: %s", name, q)
+		}
+	}
+}
+
 // TestIsValidPeriodEnd memastikan periode dengan tanggal nol/rusak (0000-00-00)
 // tidak pernah dibuatkan jurnal.
 func TestIsValidPeriodEnd(t *testing.T) {

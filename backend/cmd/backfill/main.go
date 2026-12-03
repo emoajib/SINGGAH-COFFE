@@ -273,14 +273,7 @@ func seedAccounts(db *sql.DB, filterOutlet uint, dryRun bool) {
 func syncOrderTotalAmount(db *sql.DB, filterOutlet uint, dryRun bool) {
 	log.Println("=== Sync: Recalculating orders.total_amount ===")
 
-	query := `
-		SELECT o.id, o.total_amount,
-		       COALESCE(SUM(oi.price * oi.quantity), 0) as items_total
-		FROM orders o
-		LEFT JOIN order_items oi ON oi.order_id = o.id
-		WHERE o.status = 'Completed' AND o.payment_status = 'Paid'
-		GROUP BY o.id
-		HAVING o.total_amount != items_total`
+	query := syncOrderTotalBaseQuery
 	if filterOutlet > 0 {
 		query += fmt.Sprintf(" AND o.outlet_id = %d", filterOutlet)
 	}
@@ -337,7 +330,7 @@ func backfillOrders(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
 		scanned := 0
 		for {
 			rows, err := db.Query(
-				"SELECT id, total_amount, payment_method, payment_status, status, order_time, outlet_id FROM orders WHERE outlet_id = ? AND status = 'Completed' AND payment_status = 'Paid' ORDER BY id ASC LIMIT ? OFFSET ?",
+				ordersCompletedByOutletQuery,
 				oid, limit, offset,
 			)
 			if err != nil {
@@ -453,7 +446,7 @@ func backfillExpenses(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
 		scanned := 0
 		for {
 			rows, err := db.Query(
-				"SELECT id, title, amount, category, date, outlet_id FROM expenses WHERE outlet_id = ? ORDER BY id ASC LIMIT ? OFFSET ?",
+				expensesByOutletQuery,
 				oid, limit, offset,
 			)
 			if err != nil {
@@ -532,7 +525,7 @@ func backfillVoids(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
 		scanned := 0
 		for {
 			rows, err := db.Query(
-				"SELECT id, total_amount, order_time, outlet_id FROM orders WHERE outlet_id = ? AND status = 'Void' ORDER BY id ASC LIMIT ? OFFSET ?",
+				ordersVoidByOutletQuery,
 				oid, limit, offset,
 			)
 			if err != nil {
@@ -643,7 +636,18 @@ func backfillVoids(db *sql.DB, filterOutlet uint, limit int, dryRun bool) {
 // PENTING (BUG-013b): tabel profit_sharing_people TIDAK memiliki kolom outlet_id.
 // Cakupan outlet dijamin oleh profit_sharing_periods.outlet_id, jadi query ini
 // hanya boleh memfilter period_id (tepat satu placeholder).
-const peopleByPeriodQuery = "SELECT id, name, role, amount, cashbon_reduction FROM profit_sharing_people WHERE period_id = ?"
+const peopleByPeriodQuery = "SELECT id, name, role, amount, cashbon_reduction FROM profit_sharing_people WHERE period_id = ? AND deleted_at IS NULL"
+
+// Query backfill WAJIB memfilter deleted_at IS NULL: GORM soft delete tidak
+// menghapus baris, jadi tanpa filter ini jurnal akan dibuat untuk data yang
+// sudah dihapus pengguna (mis. periode bagi hasil yang dibatalkan).
+const (
+	ordersCompletedByOutletQuery = "SELECT id, total_amount, payment_method, payment_status, status, order_time, outlet_id FROM orders WHERE outlet_id = ? AND status = 'Completed' AND payment_status = 'Paid' AND deleted_at IS NULL ORDER BY id ASC LIMIT ? OFFSET ?"
+	ordersVoidByOutletQuery      = "SELECT id, total_amount, order_time, outlet_id FROM orders WHERE outlet_id = ? AND status = 'Void' AND deleted_at IS NULL ORDER BY id ASC LIMIT ? OFFSET ?"
+	expensesByOutletQuery        = "SELECT id, title, amount, category, date, outlet_id FROM expenses WHERE outlet_id = ? AND deleted_at IS NULL ORDER BY id ASC LIMIT ? OFFSET ?"
+	paidPeriodsByOutletQuery     = "SELECT id, period_end, keeper_amount, owner_amount, status FROM profit_sharing_periods WHERE outlet_id = ? AND status = 'paid' AND deleted_at IS NULL ORDER BY id ASC LIMIT ? OFFSET ?"
+	syncOrderTotalBaseQuery      = "SELECT o.id, o.total_amount, COALESCE(SUM(oi.price * oi.quantity), 0) as items_total FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id WHERE o.status = 'Completed' AND o.payment_status = 'Paid' AND o.deleted_at IS NULL GROUP BY o.id HAVING o.total_amount != items_total"
+)
 
 // isValidPeriodEnd menolak period_end nol/rusak (mis. 0000-00-00) agar tidak
 // pernah membuat jurnal dengan tanggal tidak valid.
@@ -682,7 +686,7 @@ func backfillProfitSharingPeriods(db *sql.DB, filterOutlet uint, limit int, dryR
 		scanned := 0
 		for {
 			rows, err := db.Query(
-				"SELECT id, period_end, keeper_amount, owner_amount, status FROM profit_sharing_periods WHERE outlet_id = ? AND status = 'paid' ORDER BY id ASC LIMIT ? OFFSET ?",
+				paidPeriodsByOutletQuery,
 				oid, limit, offset,
 			)
 			if err != nil {
