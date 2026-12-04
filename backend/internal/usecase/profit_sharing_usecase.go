@@ -1772,7 +1772,7 @@ func (uc *ProfitSharingUsecase) Recalculate(id uint, ratio float64, outletID ...
 	// sehingga satu klik "Update Data" selalu memakai absensi terkini. Tanpa ini
 	// periode baru tampil Rp 0 sampai user menekan "Sinkron Kehadiran" manual.
 	if byName, err := uc.attendanceFromOps(existing); err == nil {
-		applyOpsAttendance(people, byName)
+		applyOpsAttendance(existing, people, byName)
 	}
 
 	ownerPct := existing.OwnerPct
@@ -2189,11 +2189,19 @@ func (uc *ProfitSharingUsecase) attendanceFromOps(period *entity.ProfitSharingPe
 
 // applyOpsAttendance menyalin kehadiran dari Jadwal & Shift ke people yang
 // punya catatan pada periode ini. Barista tanpa catatan tidak diubah agar
-// input manual tetap dihormati (BUG-039).
-func applyOpsAttendance(people []entity.ProfitSharingPerson, byName map[string]map[string][]uint) {
+// input manual tetap dihormati. Hari libur (leave_days) ikut dihitung ulang
+// supaya mode single-pool tetap konsisten (BUG-039).
+func applyOpsAttendance(period *entity.ProfitSharingPeriod, people []entity.ProfitSharingPerson, byName map[string]map[string][]uint) {
 	if len(byName) == 0 {
 		return
 	}
+	startCal := time.Date(period.PeriodStart.Year(), period.PeriodStart.Month(), period.PeriodStart.Day(), 0, 0, 0, 0, period.PeriodStart.Location())
+	endCal := time.Date(period.PeriodEnd.Year(), period.PeriodEnd.Month(), period.PeriodEnd.Day(), 0, 0, 0, 0, period.PeriodEnd.Location())
+	totalPeriodDays := int(math.Round(endCal.Sub(startCal).Hours()/24)) + 1
+	if totalPeriodDays < 1 {
+		totalPeriodDays = 1
+	}
+
 	for i := range people {
 		if people[i].Role == "owner" {
 			continue
@@ -2202,9 +2210,23 @@ func applyOpsAttendance(people []entity.ProfitSharingPerson, byName map[string]m
 		if len(att) == 0 {
 			continue
 		}
-		if b, err := json.Marshal(att); err == nil {
-			people[i].Attendance = string(b)
+		b, err := json.Marshal(att)
+		if err != nil {
+			continue
 		}
+		people[i].Attendance = string(b)
+
+		leaveDates := make([]string, 0, totalPeriodDays)
+		for curr := startCal; !curr.After(endCal); curr = curr.AddDate(0, 0, 1) {
+			dateStr := curr.Format("2006-01-02")
+			if _, attended := att[dateStr]; !attended {
+				leaveDates = append(leaveDates, dateStr)
+			}
+		}
+		leaveDatesJSON, _ := json.Marshal(leaveDates)
+		people[i].LeaveDates = string(leaveDatesJSON)
+		people[i].LeaveDays = len(leaveDates)
+		people[i].IsOnLeave = len(leaveDates) == totalPeriodDays
 	}
 }
 

@@ -109,6 +109,7 @@ func TestBUG039_RecalculateAutoSyncsAttendance(t *testing.T) {
 	require.NoError(t, db.Where("period_id = ? AND name = ?", period.ID, "ADIL").First(&saved).Error)
 	assert.Contains(t, saved.Attendance, "2026-12-01", "kehadiran harus otomatis tersinkron saat recalculate")
 	assert.Contains(t, saved.Attendance, "\"", "attendance harus berupa JSON map tanggal -> shift")
+	assert.Equal(t, 30, saved.LeaveDays, "hari libur ikut dihitung dari kehadiran (31 hari periode, 1 hari hadir)")
 	assert.Greater(t, saved.Amount, 0.0, "barista yang hadir harus mendapat jatah")
 
 	var updated models.ProfitSharingPeriod
