@@ -79,7 +79,6 @@ func SetupRoutes(r *gin.Engine, h *Handlers, db *gorm.DB) {
 		protected := api.Group("/")
 		protected.Use(middleware.APIRateLimiter())
 		protected.Use(middleware.AuthMiddleware(db))
-		protected.Use(middleware.PermissionMiddleware())
 		{
 			// Auth
 			protected.PUT("/auth/profile", h.Auth.UpdateProfile)

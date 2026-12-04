@@ -52,6 +52,10 @@ var routeModulePrefixes = []struct {
 }
 
 func resolveModule(path string) (string, bool) {
+	// Endpoint "izin saya" harus selalu bisa diakses semua role yang login.
+	if path == "/api/permissions/me" {
+		return "", false
+	}
 	best := ""
 	bestLen := 0
 	for _, r := range routeModulePrefixes {

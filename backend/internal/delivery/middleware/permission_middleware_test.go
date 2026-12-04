@@ -1,0 +1,113 @@
+package middleware
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"singgah-pos-backend/internal/models"
+	"singgah-pos-backend/internal/usecase"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+)
+
+// setupPermRouter membangun router yang meniru route produksi untuk menguji
+// RoleMiddleware yang permission-aware.
+func setupPermRouter(t *testing.T, role string) (*gin.Engine, *usecase.PermissionUsecase) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open("file:perm_mw_"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&models.RolePermission{}))
+	uc := usecase.NewPermissionUsecase(db)
+	SetPermissionUsecase(uc)
+
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("user_role", role)
+		c.Next()
+	})
+	ok := func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) }
+
+	// Route tanpa RoleMiddleware (dipakai kasir di POS) — tidak boleh ikut diblokir.
+	r.GET("/api/products", ok)
+	r.GET("/api/customers", ok)
+	r.GET("/api/orders", ok)
+	// Endpoint "izin saya" harus terbuka untuk semua role.
+	r.GET("/api/permissions/me", ok)
+	// Route dengan batasan statis.
+	r.GET("/api/reports/sales-summary", RoleMiddleware("owner"), ok)
+	r.GET("/api/users", RoleMiddleware("owner"), ok)
+	r.POST("/api/settings", RoleMiddleware("owner"), ok)
+	r.PUT("/api/production-targets", RoleMiddleware("owner", "manager"), ok)
+	return r, uc
+}
+
+func do(r *gin.Engine, method, path string) int {
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(method, path, nil)
+	r.ServeHTTP(w, req)
+	return w.Code
+}
+
+// BUG-037: middleware permission global sempat memblokir kasir di /products,
+// /customers, dan /permissions/me. Route tanpa batasan statis harus tetap
+// mengikuti perilaku lama.
+func TestBUG037_UnmappedRoutesKeepLegacyAccess(t *testing.T) {
+	r, _ := setupPermRouter(t, "cashier")
+	assert.Equal(t, http.StatusOK, do(r, http.MethodGet, "/api/products"))
+	assert.Equal(t, http.StatusOK, do(r, http.MethodGet, "/api/customers"))
+	assert.Equal(t, http.StatusOK, do(r, http.MethodGet, "/api/orders"))
+
+	r2, _ := setupPermRouter(t, "manager")
+	assert.Equal(t, http.StatusOK, do(r2, http.MethodGet, "/api/permissions/me"))
+}
+
+// Default matrix harus sama dengan perilaku lama.
+func TestPermissionDefaultsMatchLegacy(t *testing.T) {
+	r, _ := setupPermRouter(t, "manager")
+	assert.Equal(t, http.StatusForbidden, do(r, http.MethodGet, "/api/reports/sales-summary"))
+	assert.Equal(t, http.StatusForbidden, do(r, http.MethodGet, "/api/users"))
+	assert.Equal(t, http.StatusForbidden, do(r, http.MethodPost, "/api/settings"))
+	assert.Equal(t, http.StatusOK, do(r, http.MethodPut, "/api/production-targets"))
+}
+
+// Owner bisa memberi manajer akses modul yang sebelumnya owner-only.
+func TestPermissionGrantReportsToManager(t *testing.T) {
+	r, uc := setupPermRouter(t, "manager")
+	require.NoError(t, uc.SaveChanges([]usecase.PermissionChange{
+		{Role: "manager", Module: "reports", Level: 1},
+	}, 1))
+	assert.Equal(t, http.StatusOK, do(r, http.MethodGet, "/api/reports/sales-summary"))
+}
+
+// Mencabut izin modul harus menolak walau daftar role statis mengizinkan.
+func TestPermissionRevokeManagerProductionTargets(t *testing.T) {
+	r, uc := setupPermRouter(t, "manager")
+	require.NoError(t, uc.SaveChanges([]usecase.PermissionChange{
+		{Role: "manager", Module: "kebutuhan-stok", Level: 0},
+	}, 1))
+	assert.Equal(t, http.StatusForbidden, do(r, http.MethodPut, "/api/production-targets"))
+}
+
+// Modul terkunci tidak bisa di-override, dan menulis pengaturan tetap owner-only.
+func TestPermissionLockedModules(t *testing.T) {
+	_, uc := setupPermRouter(t, "manager")
+	assert.Error(t, uc.SaveChanges([]usecase.PermissionChange{
+		{Role: "manager", Module: "staff", Level: 2},
+	}, 1))
+	assert.Error(t, uc.SaveChanges([]usecase.PermissionChange{
+		{Role: "owner", Module: "reports", Level: 0},
+	}, 1))
+
+	r, _ := setupPermRouter(t, "manager")
+	// settings manage untuk manajer tidak boleh membuka POST /api/settings
+	require.NoError(t, uc.SaveChanges([]usecase.PermissionChange{
+		{Role: "manager", Module: "settings", Level: 2},
+	}, 1))
+	assert.Equal(t, http.StatusForbidden, do(r, http.MethodPost, "/api/settings"))
+}

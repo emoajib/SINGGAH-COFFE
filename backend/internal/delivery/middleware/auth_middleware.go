@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"singgah-pos-backend/internal/models"
+	"singgah-pos-backend/internal/permission"
 	"singgah-pos-backend/internal/pkg/jwt"
 
 	"github.com/gin-gonic/gin"
@@ -132,22 +133,36 @@ func RoleMiddleware(allowedRoles ...string) gin.HandlerFunc {
 
 		// Permission-aware: for mapped modules the effective level is authoritative.
 		module, mapped := resolveModule(c.Request.URL.Path)
+		isWrite := c.Request.Method != "GET" && c.Request.Method != "HEAD" && c.Request.Method != "OPTIONS"
+		if mapped && module == "settings" && isWrite {
+			// Menulis pengaturan tetap modul terkunci (owner saja).
+			module = "settings-admin"
+		}
 		if mapped && permUC != nil && userRoleClean != "owner" {
 			reqLevel := 1
-			if c.Request.Method != "GET" && c.Request.Method != "HEAD" && c.Request.Method != "OPTIONS" {
+			if isWrite {
 				reqLevel = 2
 			}
-			eff := permUC.Effective(userRoleClean, module)
-			if eff >= reqLevel {
-				// permission grants access even if static list denies
-				c.Next()
-				return
-			}
-			// permission denies -> deny even if static list allowed
-			if staticAllowed {
-				c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden: izin tidak mencukupi"})
-				c.Abort()
-				return
+			// Modul terkunci tidak pernah bisa diberikan lewat override.
+			if permission.IsLocked(module) {
+				if staticAllowed {
+					c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden: modul terkunci"})
+					c.Abort()
+					return
+				}
+			} else {
+				eff := permUC.Effective(userRoleClean, module)
+				if eff >= reqLevel {
+					// permission grants access even if static list denies
+					c.Next()
+					return
+				}
+				// permission denies -> deny even if static list allowed
+				if staticAllowed {
+					c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden: izin tidak mencukupi"})
+					c.Abort()
+					return
+				}
 			}
 		}
 
