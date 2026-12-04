@@ -559,6 +559,7 @@ export interface RequirementIngredient {
 export interface RequirementResponse {
   period_days: number
   total_target_cup: number
+  total_target_item: number
   avg_cup_per_day: number
   total_estimated_cost: number
   menus: RequirementProduct[]

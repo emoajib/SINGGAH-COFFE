@@ -159,20 +159,20 @@ export default function KebutuhanStok() {
                     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                         <Card>
                             <CardHeader className="flex flex-row items-center justify-between pb-2">
-                                <CardTitle className="text-sm font-medium text-gray-500">Total Target Cup</CardTitle>
+                                <CardTitle className="text-sm font-medium text-gray-500">Total Target Item</CardTitle>
                                 <Target className="h-4 w-4 text-gray-400" />
                             </CardHeader>
                             <CardContent>
-                                <p className="text-2xl font-black text-slate-800">{formatNumber(requirements?.total_target_cup ?? 0)}</p>
+                                <p className="text-2xl font-black text-slate-800">{formatNumber(requirements?.total_target_item ?? requirements?.total_target_cup ?? 0)}</p>
                             </CardContent>
                         </Card>
                         <Card>
                             <CardHeader className="flex flex-row items-center justify-between pb-2">
-                                <CardTitle className="text-sm font-medium text-gray-500">Rata-rata Cup / Hari</CardTitle>
+                                <CardTitle className="text-sm font-medium text-gray-500">Rata-rata Item / Hari</CardTitle>
                                 <Target className="h-4 w-4 text-gray-400" />
                             </CardHeader>
                             <CardContent>
-                                <p className="text-2xl font-black text-slate-800">{formatNumber(Math.round(requirements?.avg_cup_per_day ?? 0))}</p>
+                                <p className="text-2xl font-black text-slate-800">{formatNumber(Math.round(((requirements?.total_target_item ?? requirements?.total_target_cup ?? 0) / (requirements?.period_days || 1))))}</p>
                             </CardContent>
                         </Card>
                         <Card>
@@ -206,7 +206,7 @@ export default function KebutuhanStok() {
                                         <div className="min-w-0">
                                             <p className="truncate text-sm font-semibold text-slate-800">{t.product_name}</p>
                                             <p className="text-xs text-gray-500">
-                                                ≈ <span className="font-semibold text-primary">{(((t.target_cup || 0)) / (periodDays || 1)).toFixed(1)}</span> cup/hari
+                                                ≈ <span className="font-semibold text-primary">{(((t.target_cup || 0)) / (periodDays || 1)).toFixed(1)}</span> item/hari
                                             </p>
                                         </div>
                                         <div className="text-right">
@@ -218,7 +218,7 @@ export default function KebutuhanStok() {
                                                 onChange={e => handleTargetChange(t.product_id, Number(e.target.value))}
                                                 className="w-20 text-right"
                                             />
-                                            <p className="text-[10px] text-gray-400 mt-0.5">cup / periode</p>
+                                            <p className="text-[10px] text-gray-400 mt-0.5">item / periode</p>
                                         </div>
                                     </div>
                                 ))}

@@ -219,6 +219,7 @@ func (uc *ProductionTargetUsecase) GetDailyTargetRealization(outletID uint, date
 		PerProduct:         perProduct,
 		Ingredients:        req.Ingredients,
 		TotalTargetCup:     totalDailyTarget,
+		TotalTargetItem:    totalDailyTarget,
 		TotalRealizedCup:   totalRealized,
 		TotalEstimatedCost: req.TotalEstimatedCost,
 	}, nil
@@ -360,6 +361,7 @@ func (uc *ProductionTargetUsecase) finalizeRequirements(menus []entity.Requireme
 	return &entity.RequirementResponse{
 		PeriodDays:         periodDays,
 		TotalTargetCup:     totalTargetCup,
+		TotalTargetItem:    totalTargetCup,
 		AvgCupPerDay:       avgCupPerDay,
 		TotalEstimatedCost: totalEstCost,
 		Menus:              menus,

@@ -50,6 +50,7 @@ type RequirementMenuIngredient struct {
 type RequirementResponse struct {
 	PeriodDays         int                     `json:"period_days"`
 	TotalTargetCup     float64                 `json:"total_target_cup"`
+	TotalTargetItem    float64                 `json:"total_target_item"`
 	AvgCupPerDay       float64                 `json:"avg_cup_per_day"`
 	TotalEstimatedCost float64                 `json:"total_estimated_cost"`
 	Menus              []RequirementMenu       `json:"menus"`
@@ -76,6 +77,7 @@ type DailyTargetRealization struct {
 	PerProduct         []DailyTargetProduct    `json:"per_product"`
 	Ingredients        []RequirementIngredient `json:"ingredients"`
 	TotalTargetCup     float64                 `json:"total_target_cup"`
+	TotalTargetItem    float64                 `json:"total_target_item"`
 	TotalRealizedCup   float64                 `json:"total_realized_cup"`
 	TotalEstimatedCost float64                 `json:"total_estimated_cost"`
 }
