@@ -290,6 +290,7 @@ func (uc *ProductionTargetUsecase) aggregateRequirements(products []entity.Produ
 					TotalNeeded:      totalNeed,
 					PurchaseUnit:     pUnit,
 					PurchaseUnitSize: pSize,
+					CostPerUnit:      ing.CostPerUnit,
 				}
 			}
 		}
@@ -324,12 +325,19 @@ func (uc *ProductionTargetUsecase) finalizeRequirements(menus []entity.Requireme
 		if deficit < 0 {
 			deficit = 0
 		}
+		agg.DeficitQty = deficit
 
 		if agg.PurchaseUnitSize > 0 {
 			agg.NeedInPurchaseUnit = deficit / agg.PurchaseUnitSize
 			agg.RoundedPurchaseUnit = math.Ceil(agg.NeedInPurchaseUnit)
 		}
-		agg.EstimatedCost = deficit * ingMap[agg.IngredientID].CostPerUnit
+		// Biaya belanja harus sesuai dengan jumlah satuan beli yang dibulatkan ke atas,
+		// bukan nilai defisit murni. Sebelumnya: deficit * CostPerUnit -> estimasi terlalu rendah.
+		if agg.RoundedPurchaseUnit > 0 && agg.PurchaseUnitSize > 0 && agg.CostPerUnit > 0 {
+			agg.EstimatedCost = math.Round(agg.RoundedPurchaseUnit * agg.PurchaseUnitSize * agg.CostPerUnit)
+		} else {
+			agg.EstimatedCost = math.Round(deficit * agg.CostPerUnit)
+		}
 		totalEstCost += agg.EstimatedCost
 		ingResults = append(ingResults, *agg)
 	}
