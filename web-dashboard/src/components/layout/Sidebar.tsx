@@ -62,7 +62,7 @@ export default function Sidebar({ activeTab, setActiveTab, sidebarOpen, setSideb
 { id: "psak-journal", label: "Jurnal Umum", icon: FileText, roles: ["owner"] },
 { id: "psak-reports", label: "Laporan PSAK", icon: PieChart, roles: ["owner"] },
 { id: "bep", label: "Analisis BEP", icon: TrendingUp, roles: ["owner"] },
-        { id: "kebutuhan-stok", label: "Kebutuhan Stok", icon: ShoppingCart, roles: ["owner"] },
+        { id: "kebutuhan-stok", label: "Kebutuhan Stok", icon: ShoppingCart, roles: ["owner", "manager"] },
         { id: "integration", label: "Integrasi", icon: Puzzle, roles: ["owner"] },
         { id: "backup", label: "Backup", icon: HardDrive, roles: ["owner"] },
         { id: "outlets", label: "Outlet", icon: Store, roles: ["owner"] },

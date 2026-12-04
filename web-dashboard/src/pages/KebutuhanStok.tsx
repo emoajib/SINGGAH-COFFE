@@ -13,7 +13,7 @@ import { getDisplayPurchaseUnit } from "../components/products/IngredientsTable"
 
 export default function KebutuhanStok() {
     const { user } = useSelector((state: RootState) => state.auth)
-    const canEdit = user?.role === 'owner'
+    const canEdit = user?.role === 'owner' || user?.role === 'manager'
 
     const [targets, setTargets] = useState<ProductionTarget[]>([])
     const [requirements, setRequirements] = useState<RequirementResponse | null>(null)

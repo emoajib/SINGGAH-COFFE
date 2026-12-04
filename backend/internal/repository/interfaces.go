@@ -166,6 +166,7 @@ type ProductionTargetRepository interface {
 	FindAll(outletID ...uint) ([]entity.ProductionTarget, error)
 	FindAllWithProduct(outletID ...uint) ([]entity.ProductionTargetDetail, error)
 	ReplaceAll(targets []entity.ProductionTarget, outletID uint) error
+	UpsertAll(targets []entity.ProductionTarget, outletID uint) error
 }
 
 // StockOpnameRepository defines data access for stock opname

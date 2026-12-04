@@ -385,14 +385,27 @@ func (uc *ProductionTargetUsecase) GetTemplateProducts() ([]entity.Product, erro
 
 func (uc *ProductionTargetUsecase) PreviewImport(rows []ProductionTargetImportRow) (ProductionTargetImportPreview, error) {
 	preview := ProductionTargetImportPreview{Valid: []entity.ProductionTarget{}, Invalid: []string{}}
+	if len(rows) > 2000 {
+		return preview, fmt.Errorf("maksimal 2000 baris per import")
+	}
+	seen := map[uint]bool{}
 	for _, r := range rows {
+		if seen[r.ProductID] {
+			preview.Invalid = append(preview.Invalid, fmt.Sprintf("product_id %d duplikat", r.ProductID))
+			continue
+		}
+		seen[r.ProductID] = true
+		if r.TargetCup < 0 {
+			preview.Invalid = append(preview.Invalid, fmt.Sprintf("product_id %d target tidak boleh negatif", r.ProductID))
+			continue
+		}
+		if r.TargetCup > 100000 {
+			preview.Invalid = append(preview.Invalid, fmt.Sprintf("product_id %d target terlalu besar (maks 100000)", r.ProductID))
+			continue
+		}
 		prod, err := uc.productRepo.FindByID(r.ProductID)
 		if err != nil || prod == nil {
 			preview.Invalid = append(preview.Invalid, fmt.Sprintf("product_id %d tidak ditemukan", r.ProductID))
-			continue
-		}
-		if r.TargetCup < 0 {
-			preview.Invalid = append(preview.Invalid, fmt.Sprintf("product_id %d target tidak boleh negatif", r.ProductID))
 			continue
 		}
 		preview.Valid = append(preview.Valid, entity.ProductionTarget{
@@ -404,5 +417,6 @@ func (uc *ProductionTargetUsecase) PreviewImport(rows []ProductionTargetImportRo
 }
 
 func (uc *ProductionTargetUsecase) ConfirmImport(targets []entity.ProductionTarget, outletID uint) error {
-	return uc.productionTargetRepo.ReplaceAll(targets, outletID)
+	// BUG-035: mode merge/upsert — hanya baris di CSV yang diubah, target lain tetap.
+	return uc.productionTargetRepo.UpsertAll(targets, outletID)
 }

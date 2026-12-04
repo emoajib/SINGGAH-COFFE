@@ -90,3 +90,22 @@ func (r *productionTargetRepository) ReplaceAll(targets []entity.ProductionTarge
 		return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "product_id"}, {Name: "outlet_id"}}, UpdateAll: true}).Create(&rows).Error
 	})
 }
+
+// UpsertAll menyimpan target secara merge (upsert), tanpa menghapus target lain.
+func (r *productionTargetRepository) UpsertAll(targets []entity.ProductionTarget, outletID uint) error {
+	if outletID == 0 {
+		outletID = 1
+	}
+	if len(targets) == 0 {
+		return nil
+	}
+	rows := make([]models.ProductionTarget, len(targets))
+	for i, t := range targets {
+		rows[i] = models.ProductionTarget{
+			ProductID: t.ProductID,
+			TargetCup: t.TargetCup,
+			OutletID:  outletID,
+		}
+	}
+	return r.db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "product_id"}, {Name: "outlet_id"}}, UpdateAll: true}).Create(&rows).Error
+}

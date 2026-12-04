@@ -211,8 +211,9 @@ func SetupRoutes(r *gin.Engine, h *Handlers, db *gorm.DB) {
 			// Production Targets & Requirements
 			// GET targets dan requirements dapat diakses manager (view-only untuk perencanaan belanja).
 			// Hanya Owner yang bisa EDIT target produksi.
-			protected.GET("/production-targets", middleware.RoleMiddleware("owner"), h.ProductionTarget.GetTargets)
-			protected.PUT("/production-targets", middleware.RoleMiddleware("owner"), h.ProductionTarget.SaveTargets)
+			// BUG-035: manajer boleh lihat & edit target produksi (Kebutuhan Stok).
+			protected.GET("/production-targets", middleware.RoleMiddleware("owner", "manager"), h.ProductionTarget.GetTargets)
+			protected.PUT("/production-targets", middleware.RoleMiddleware("owner", "manager"), h.ProductionTarget.SaveTargets)
 			protected.GET("/inventory/requirements", middleware.RoleMiddleware("owner", "manager"), h.ProductionTarget.GetRequirements)
 			protected.GET("/reports/daily-target", middleware.RoleMiddleware("owner", "manager"), h.ProductionTarget.GetDailyTarget)
 
