@@ -65,7 +65,7 @@ func TestAttendance_ApproveAntiDouble(t *testing.T) {
 		t.Fatalf("create shift: %v", err)
 	}
 	a := &entity.Attendance{OutletID: 1, ShiftInstanceID: si.ID, BaristaID: 1, BaristaName: "RIO", Status: "hadir_luar_jadwal", Alasan: "ganti jaga"}
-	if err := auc.Record(a, 2, "manajer"); err != nil {
+	if err := auc.Record(a, 2, "manajer", ""); err != nil {
 		t.Fatalf("record: %v", err)
 	}
 	if a.Disahkan {
@@ -83,7 +83,7 @@ func TestAttendance_ApproveAntiDouble(t *testing.T) {
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 func TestSchedule_QuickSetDay(t *testing.T) {
 	db := setupOpsDB(t)
-	seedBaristaShift(t, db) // Shift 1: Pagi
+	seedBaristaShift(t, db)                                                                                                                            // Shift 1: Pagi
 	db.Create(&models.ShiftConfig{OutletID: 1, Name: "Malam", StartTime: "14:00", EndTime: "22:00", OwnerPct: 60, BaristaPoolPct: 40, IsActive: true}) // Shift 2: Malam
 	uc := NewScheduleUsecase(db)
 
@@ -137,7 +137,6 @@ func TestSchedule_QuickSetDay(t *testing.T) {
 		t.Fatalf("jadwal harus kosong setelah clear, didapat %d", len(list))
 	}
 }
-
 
 // E2 regression: request jadwal tidak boleh mereferensikan template shift outlet lain.
 func TestScheduleRequest_RejectsShiftFromOtherOutlet(t *testing.T) {

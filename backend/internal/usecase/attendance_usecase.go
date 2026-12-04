@@ -5,6 +5,7 @@ import (
 	domainErrors "singgah-pos-backend/internal/domain/errors"
 	"singgah-pos-backend/internal/repository"
 	"singgah-pos-backend/internal/repository/postgres"
+	"strings"
 
 	"gorm.io/gorm"
 )
@@ -27,9 +28,9 @@ type AttendanceUsecase struct {
 func NewAttendanceUsecase(db *gorm.DB) *AttendanceUsecase {
 	return &AttendanceUsecase{
 		db: db, repo: postgres.NewAttendanceRepository(db),
-		shifts: postgres.NewShiftInstanceRepository(db),
+		shifts:  postgres.NewShiftInstanceRepository(db),
 		configs: postgres.NewShiftConfigRepository(db),
-		audit:  NewAuditWriter(db),
+		audit:   NewAuditWriter(db),
 	}
 }
 
@@ -41,7 +42,7 @@ var validAttendanceStatus = map[string]bool{
 
 // Record mencatat kehadiran. Sesuai jadwal -> langsung disahkan;
 // luar jadwal (ScheduleID nil) -> menunggu_verifikasi + wajib alasan.
-func (uc *AttendanceUsecase) Record(a *entity.Attendance, userID uint, userName string) error {
+func (uc *AttendanceUsecase) Record(a *entity.Attendance, userID uint, userName string, role string) error {
 	if a.BaristaID == 0 || a.ShiftInstanceID == 0 {
 		return domainErrors.NewInvalidInputError("barista dan shift wajib diisi")
 	}
@@ -78,6 +79,14 @@ func (uc *AttendanceUsecase) Record(a *entity.Attendance, userID uint, userName 
 		}
 		a.Status = "hadir_luar_jadwal"
 		a.Disahkan = false
+	}
+	// Kebijakan: manajer & owner boleh input absensi tanpa verifikasi owner;
+	// langsung disahkan agar sinkron ke Bagi Hasil tanpa langkah approve.
+	roleLower := strings.ToLower(strings.TrimSpace(role))
+	if roleLower == "manager" || roleLower == "owner" {
+		a.Disahkan = true
+		p := userID
+		a.DisetujuiOleh = &p
 	}
 	if err := uc.repo.Create(a); err != nil {
 		return domainErrors.NewInvalidInputError("kehadiran ganda: barista sudah tercatat pada shift ini")

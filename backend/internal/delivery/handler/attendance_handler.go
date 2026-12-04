@@ -37,7 +37,9 @@ func (h *AttendanceHandler) Record(c *gin.Context) {
 		ShiftInstanceID: req.ShiftInstanceID, BaristaID: req.BaristaID,
 		BaristaName: req.BaristaName, Status: req.Status, Alasan: req.Alasan,
 	}
-	if err := h.usecase.Record(a, uid, getUserName(c)); err != nil {
+	role, _ := c.Get("user_role")
+	roleStr, _ := role.(string)
+	if err := h.usecase.Record(a, uid, getUserName(c), roleStr); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
