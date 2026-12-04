@@ -417,6 +417,19 @@ func (uc *ProfitSharingUsecase) resolveMultiShift(outletID uint, people []entity
 	return shifts
 }
 
+// sumBaristaAmounts menjumlahkan jatah bersih seluruh barista (tanpa owner).
+// Dipakai sebagai keeper_amount pada mode multi-shift agar kolom ringkasan
+// konsisten dengan rincian per orang (BUG-038).
+func sumBaristaAmounts(people []entity.ProfitSharingPerson) float64 {
+	total := 0.0
+	for _, p := range people {
+		if p.Role != "owner" {
+			total += p.Amount
+		}
+	}
+	return total
+}
+
 // calcSharing computes the overall financials and the per-person distribution.
 // In multi-shift mode it uses the per-shift equal-split calculation
 // (see calcMultiShift); otherwise it falls back to the standard
@@ -432,7 +445,10 @@ func (uc *ProfitSharingUsecase) calcSharing(basis, cogs, expenses, ratio float64
 		// by calcMultiShift to avoid double-assignment).
 		result := calcFinancials(basis, cogs, expenses, ratio, products, ownerPct, nil, taxPct, servicePct, basisType, totalPeriodDays)
 		result.OwnerAmount = ms.Owner
-		result.KeeperAmount = 0
+		// BUG-038: pada mode multi-shift, jatah barista hanya dihitung per orang
+		// oleh calcMultiShift. Sebelumnya kolom keeper_amount selalu 0 sehingga
+		// daftar periode menampilkan "Jatah Barista Rp 0" walau people punya nilai.
+		result.KeeperAmount = sumBaristaAmounts(people)
 		result.SisaKas = ms.SisaKas
 		result.SelisihPendapatan = ms.SelisihRevenue
 		result.SelisihCogs = ms.SelisihCogs
