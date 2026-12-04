@@ -1427,6 +1427,11 @@ func (uc *ProfitSharingUsecase) Finalize(id uint, ratio float64, outletID ...uin
 	if err != nil {
 		return err
 	}
+	// BUG-039: tolak finalisasi bila total pembagian tidak konservatif
+	// (owner + barista + sisa kas ≠ basis yang dibagi).
+	if err := validateDistribution(result, people); err != nil {
+		return err
+	}
 	taxNote := fmt.Sprintf("Pajak (%.0f%%) & biaya layanan (%.0f%%) hanya info, tidak memotong dasar bagi hasil", taxPct, servicePct)
 
 	// Terapkan potongan kasbon secara FIFO (tanggal terlama dahulu).
@@ -1438,7 +1443,9 @@ func (uc *ProfitSharingUsecase) Finalize(id uint, ratio float64, outletID ...uin
 
 	// Update people amounts in DB
 	if len(people) > 0 {
-		if err := uc.profitSharingPersonRepo.BulkUpsert(people); err != nil {
+		// BUG-039: ikutkan transaksi agar rincian orang tidak tersimpan saat
+		// header periode gagal diperbarui (atomicitas finalisasi).
+		if err := uc.profitSharingPersonRepo.WithTx(tx).BulkUpsert(people); err != nil {
 			return err
 		}
 	}
@@ -1761,6 +1768,13 @@ func (uc *ProfitSharingUsecase) Recalculate(id uint, ratio float64, outletID ...
 	// Load people for this period
 	people, _ := uc.profitSharingPersonRepo.GetByPeriodID(existing.ID)
 
+	// BUG-039: tarik kehadiran terbaru dari Jadwal & Shift sebelum menghitung,
+	// sehingga satu klik "Update Data" selalu memakai absensi terkini. Tanpa ini
+	// periode baru tampil Rp 0 sampai user menekan "Sinkron Kehadiran" manual.
+	if byName, err := uc.attendanceFromOps(existing); err == nil {
+		applyOpsAttendance(people, byName)
+	}
+
 	ownerPct := existing.OwnerPct
 	if ownerPct <= 0 {
 		ownerPct = 60
@@ -1812,7 +1826,9 @@ func (uc *ProfitSharingUsecase) Recalculate(id uint, ratio float64, outletID ...
 
 	// Update people amounts in DB
 	if len(people) > 0 {
-		if err := uc.profitSharingPersonRepo.BulkUpsert(people); err != nil {
+		// BUG-039: ikutkan transaksi agar penulisan rincian orang atomik dengan
+		// header periode (sebelumnya memakai koneksi luar transaksi).
+		if err := uc.profitSharingPersonRepo.WithTx(tx).BulkUpsert(people); err != nil {
 			return err
 		}
 	}
@@ -1921,6 +1937,12 @@ func (uc *ProfitSharingUsecase) GetAll(outletID ...uint) ([]entity.ProfitSharing
 			if people, err := uc.profitSharingPersonRepo.GetByPeriodID(periods[i].ID); err == nil && len(people) > 0 {
 				periods[i].People = people
 			}
+		}
+		// BUG-039: keeper_amount diturunkan dari rincian orang saat dibaca.
+		// Kolom DB hanya cache; jika ada jalur hitung yang lupa mengisinya
+		// (mis. mode multi-shift sebelum BUG-038) daftar periode tetap benar.
+		if len(periods[i].People) > 0 {
+			periods[i].KeeperAmount = sumBaristaAmounts(periods[i].People)
 		}
 		if periods[i].ExpensesBreakdown == "" && periods[i].TotalExpenses > 0 {
 			start := formatForDB(periods[i].PeriodStart)
@@ -2085,6 +2107,45 @@ func (uc *ProfitSharingUsecase) SyncAttendanceFromOps(periodID, outletID uint) (
 		return nil, err
 	}
 
+	byName, err := uc.attendanceFromOps(period)
+	if err != nil {
+		return nil, err
+	}
+
+	result := &SyncAttendanceResult{People: []string{}}
+	for _, person := range people {
+		if person.Role == "owner" {
+			continue
+		}
+		att := byName[strings.ToLower(strings.TrimSpace(person.Name))]
+		if len(att) == 0 {
+			result.Skipped++
+			continue
+		}
+		attJSON, err := json.Marshal(att)
+		if err != nil {
+			return nil, err
+		}
+		if err := uc.SetAttendance(periodID, person.ID, string(attJSON)); err != nil {
+			return nil, err
+		}
+		result.Updated++
+		result.People = append(result.People, person.Name)
+	}
+
+	if result.Updated == 0 {
+		result.Message = "Tidak ada kehadiran yang cocok. Pastikan nama barista di Bagi Hasil sama dengan nama di Jadwal & Shift."
+	} else {
+		result.Message = fmt.Sprintf("Kehadiran %d barista berhasil disinkronkan dari Jadwal & Shift.", result.Updated)
+	}
+	return result, nil
+}
+
+// attendanceFromOps memetakan kehadiran aktual dari modul Jadwal & Shift
+// menjadi map nama barista (lowercase) -> tanggal -> daftar shift config ID.
+// Dipakai bersama oleh SyncAttendanceFromOps dan Recalculate (BUG-039) agar
+// aturan sumber kehadiran hanya ada di satu tempat.
+func (uc *ProfitSharingUsecase) attendanceFromOps(period *entity.ProfitSharingPeriod) (map[string]map[string][]uint, error) {
 	start := period.PeriodStart.Format("2006-01-02")
 	end := period.PeriodEnd.Format("2006-01-02")
 	attendances, err := uc.attendanceRepo.FindByOutletRange(period.OutletID, start, end)
@@ -2092,7 +2153,6 @@ func (uc *ProfitSharingUsecase) SyncAttendanceFromOps(periodID, outletID uint) (
 		return nil, err
 	}
 
-	// Map nama barista (case-insensitive) -> tanggal -> shift config IDs.
 	byName := make(map[string]map[string][]uint)
 	for _, a := range attendances {
 		if a.Status != "hadir" && a.Status != "hadir_luar_jadwal" {
@@ -2124,34 +2184,50 @@ func (uc *ProfitSharingUsecase) SyncAttendanceFromOps(periodID, outletID uint) (
 			byName[name][date] = append(byName[name][date], a.ShiftConfigID)
 		}
 	}
+	return byName, nil
+}
 
-	result := &SyncAttendanceResult{People: []string{}}
-	for _, person := range people {
-		if person.Role == "owner" {
+// applyOpsAttendance menyalin kehadiran dari Jadwal & Shift ke people yang
+// punya catatan pada periode ini. Barista tanpa catatan tidak diubah agar
+// input manual tetap dihormati (BUG-039).
+func applyOpsAttendance(people []entity.ProfitSharingPerson, byName map[string]map[string][]uint) {
+	if len(byName) == 0 {
+		return
+	}
+	for i := range people {
+		if people[i].Role == "owner" {
 			continue
 		}
-		att := byName[strings.ToLower(strings.TrimSpace(person.Name))]
+		att := byName[strings.ToLower(strings.TrimSpace(people[i].Name))]
 		if len(att) == 0 {
-			result.Skipped++
 			continue
 		}
-		attJSON, err := json.Marshal(att)
-		if err != nil {
-			return nil, err
+		if b, err := json.Marshal(att); err == nil {
+			people[i].Attendance = string(b)
 		}
-		if err := uc.SetAttendance(periodID, person.ID, string(attJSON)); err != nil {
-			return nil, err
-		}
-		result.Updated++
-		result.People = append(result.People, person.Name)
 	}
+}
 
-	if result.Updated == 0 {
-		result.Message = "Tidak ada kehadiran yang cocok. Pastikan nama barista di Bagi Hasil sama dengan nama di Jadwal & Shift."
-	} else {
-		result.Message = fmt.Sprintf("Kehadiran %d barista berhasil disinkronkan dari Jadwal & Shift.", result.Updated)
+// validateDistribution memastikan pembagian konservatif: jatah owner +
+// jatah seluruh barista + sisa kas harus sama dengan basis yang benar-benar
+// dibagikan (Σ basis per shift pada mode multi-shift). Selisih > Rp 2
+// dianggap cacat perhitungan dan wajib ditolak sebelum status dikunci.
+func validateDistribution(result calcResult, people []entity.ProfitSharingPerson) error {
+	expected := result.BasisDistributed
+	if expected <= 0 {
+		expected = result.SharingBasis
 	}
-	return result, nil
+	keeper := result.KeeperAmount
+	if len(people) > 0 {
+		keeper = sumBaristaAmounts(people)
+	}
+	total := result.OwnerAmount + keeper + result.SisaKas
+	if diff := math.Abs(total - expected); diff > 2 {
+		return domainErrors.NewInvalidInputError(fmt.Sprintf(
+			"pembagian tidak konservatif: owner %.0f + barista %.0f + sisa kas %.0f = %.0f, seharusnya %.0f (selisih %.0f). Periksa kehadiran shift dan pengaturan bagi hasil sebelum finalisasi.",
+			result.OwnerAmount, keeper, result.SisaKas, total, expected, diff))
+	}
+	return nil
 }
 
 // SetAttendance updates a barista's per-date per-shift attendance.

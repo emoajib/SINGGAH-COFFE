@@ -2296,7 +2296,7 @@ export default function ProfitSharing() {
                       onClick={() => handleRecalculate(detailPeriod.id, detailPeriod.ratio)}
                       disabled={recalculateMutation.isPending}
                       className="border-indigo-300 text-indigo-700 hover:bg-indigo-50 gap-1.5 text-xs font-semibold"
-                      title="Sinkronkan transaksi penjualan & kasbon terbaru ke draft ini"
+                      title="Hitung ulang dari transaksi, kasbon, dan kehadiran Jadwal & Shift terbaru (sekaligus menarik absensi)"
                     >
                       {recalculateMutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
                       Sinkronkan Data
@@ -2309,7 +2309,7 @@ export default function ProfitSharing() {
                       onClick={() => handleSyncAttendance(detailPeriod.id)}
                       disabled={syncingAttendance}
                       className="border-emerald-300 text-emerald-700 hover:bg-emerald-50 gap-1.5 text-xs font-semibold"
-                      title="Tarik kehadiran barista dari modul Jadwal & Shift"
+                      title="Tarik ulang kehadiran saja (opsional — Sinkronkan Data sudah menarik absensi otomatis)"
                     >
                       {syncingAttendance ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserCheck className="w-3.5 h-3.5" />}
                       Sinkron Kehadiran
