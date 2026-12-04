@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"singgah-pos-backend/internal/domain/entity"
+	"singgah-pos-backend/internal/models"
 
 	"gorm.io/gorm"
 )
@@ -159,6 +160,14 @@ type OutletRepository interface {
 	Create(outlet *entity.Outlet) error
 	Update(outlet *entity.Outlet) error
 	Delete(id uint) error
+}
+
+// RolePermissionRepository stores per-role, per-module permission overrides.
+type RolePermissionRepository interface {
+	FindAll() ([]models.RolePermission, error)
+	FindByRole(role string) ([]models.RolePermission, error)
+	Upsert(rp *models.RolePermission) error
+	Delete(role, module string) error
 }
 
 // ProductionTargetRepository defines data access for production targets

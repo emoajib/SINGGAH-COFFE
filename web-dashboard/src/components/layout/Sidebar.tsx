@@ -27,6 +27,7 @@ import {
 import { useSelector } from "react-redux"
 import { RootState } from "../../store"
 import { useSettings } from "../../hooks/useSettings"
+import { usePermissions } from "../../hooks/usePermissions"
 import { getImageUrl } from "../../lib/utils"
 
 interface SidebarProps {
@@ -41,33 +42,34 @@ export default function Sidebar({ activeTab, setActiveTab, sidebarOpen, setSideb
     const role = (user?.role || 'cashier').toLowerCase().trim()
 
     const { data: settings } = useSettings()
+    const { data: perms } = usePermissions()
 
     const logoUrl = settings?.outlet_logo_url || ""
     const outletName = settings?.outlet_name || "Singgah Coffee"
 
     const menuItems = [
-        { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, roles: ["owner", "manager", "cashier"] },
-        { id: "pos", label: "Terminal Kasir", icon: Monitor, roles: ["owner", "manager", "cashier"] },
-        { id: "queue", label: "Antrian Barista", icon: ChefHat, roles: ["owner", "manager", "cashier"] },
-        { id: "products", label: "Bahan & Resep", icon: Coffee, roles: ["owner", "manager"] },
-        { id: "expenses", label: "Pengeluaran", icon: Wallet, roles: ["owner", "manager"] },
-        { id: "sales", label: "Penjualan", icon: CreditCard, roles: ["owner", "manager"] },
-        { id: "loyalty-feedback", label: "Loyalitas & Masukan", icon: HeartHandshake, roles: ["owner", "manager"] },
-        { id: "reports", label: "Laporan", icon: BarChart3, roles: ["owner"] },
-        { id: "cash-registers", label: "Kas", icon: Banknote, roles: ["owner", "manager", "cashier"] },
-        { id: "cash-book", label: "Buku Kas", icon: BookOpen, roles: ["owner", "manager", "cashier"] },
-{ id: "profit-sharing", label: "Bagi Hasil", icon: Users, roles: ["owner", "manager"] },
-        { id: "jadwal-shift", label: "Jadwal & Shift", icon: CalendarDays, roles: ["owner", "manager"] },
-{ id: "psak-coa", label: "Buku Besar (CoA)", icon: Landmark, roles: ["owner"] },
-{ id: "psak-journal", label: "Jurnal Umum", icon: FileText, roles: ["owner"] },
-{ id: "psak-reports", label: "Laporan PSAK", icon: PieChart, roles: ["owner"] },
-{ id: "bep", label: "Analisis BEP", icon: TrendingUp, roles: ["owner"] },
-        { id: "kebutuhan-stok", label: "Kebutuhan Stok", icon: ShoppingCart, roles: ["owner", "manager"] },
-        { id: "integration", label: "Integrasi", icon: Puzzle, roles: ["owner"] },
-        { id: "backup", label: "Backup", icon: HardDrive, roles: ["owner"] },
-        { id: "outlets", label: "Outlet", icon: Store, roles: ["owner"] },
-        { id: "guide", label: "Panduan & SOP", icon: HelpCircle, roles: ["owner", "manager", "cashier"] },
-        { id: "settings", label: "Pengaturan", icon: Settings, roles: ["owner", "manager", "cashier"] },
+        { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, module: "dashboard", roles: ["owner", "manager", "cashier"] },
+        { id: "pos", label: "Terminal Kasir", icon: Monitor, module: "pos", roles: ["owner", "manager", "cashier"] },
+        { id: "queue", label: "Antrian Barista", icon: ChefHat, module: "queue", roles: ["owner", "manager", "cashier"] },
+        { id: "products", label: "Bahan & Resep", icon: Coffee, module: "products", roles: ["owner", "manager"] },
+        { id: "expenses", label: "Pengeluaran", icon: Wallet, module: "expenses", roles: ["owner", "manager"] },
+        { id: "sales", label: "Penjualan", icon: CreditCard, module: "sales", roles: ["owner", "manager"] },
+        { id: "loyalty-feedback", label: "Loyalitas & Masukan", icon: HeartHandshake, module: "loyalty-feedback", roles: ["owner", "manager"] },
+        { id: "reports", label: "Laporan", icon: BarChart3, module: "reports", roles: ["owner"] },
+        { id: "cash-registers", label: "Kas", icon: Banknote, module: "cash-registers", roles: ["owner", "manager", "cashier"] },
+        { id: "cash-book", label: "Buku Kas", icon: BookOpen, module: "cash-book", roles: ["owner", "manager", "cashier"] },
+{ id: "profit-sharing", label: "Bagi Hasil", icon: Users, module: "profit-sharing", roles: ["owner", "manager"] },
+        { id: "jadwal-shift", label: "Jadwal & Shift", icon: CalendarDays, module: "jadwal-shift", roles: ["owner", "manager"] },
+{ id: "psak-coa", label: "Buku Besar (CoA)", icon: Landmark, module: "psak-coa", roles: ["owner"] },
+{ id: "psak-journal", label: "Jurnal Umum", icon: FileText, module: "psak-journal", roles: ["owner"] },
+{ id: "psak-reports", label: "Laporan PSAK", icon: PieChart, module: "psak-reports", roles: ["owner"] },
+{ id: "bep", label: "Analisis BEP", icon: TrendingUp, module: "bep", roles: ["owner"] },
+        { id: "kebutuhan-stok", label: "Kebutuhan Stok", icon: ShoppingCart, module: "kebutuhan-stok", roles: ["owner", "manager"] },
+        { id: "integration", label: "Integrasi", icon: Puzzle, module: "integration", roles: ["owner"] },
+        { id: "backup", label: "Backup", icon: HardDrive, module: "backup", roles: ["owner"] },
+        { id: "outlets", label: "Outlet", icon: Store, module: "outlets", roles: ["owner"] },
+        { id: "guide", label: "Panduan & SOP", icon: HelpCircle, module: "guide", roles: ["owner", "manager", "cashier"] },
+        { id: "settings", label: "Pengaturan", icon: Settings, module: "settings", roles: ["owner", "manager", "cashier"] },
     ]
 
     const managerCanAccessAccounting = settings?.manager_accounting_access === "true" || (settings as any)?.manager_accounting_access === true
@@ -78,6 +80,10 @@ export default function Sidebar({ activeTab, setActiveTab, sidebarOpen, setSideb
             if (role === "owner") return true
             if (role === "manager" && managerCanAccessAccounting) return true
             return false
+        }
+        const mod = (item as any).module || item.id
+        if (perms && perms.modules && perms.modules[mod] !== undefined) {
+            return (perms.modules[mod] || 0) >= 1
         }
         return item.roles.includes(role)
     })

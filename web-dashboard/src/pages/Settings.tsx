@@ -13,6 +13,7 @@ import { useUpdateProfile, useChangePassword, useUsers } from '../hooks/useAuth'
 import { ProfileSettings } from "./Settings/ProfileSettings"
 import { AccountSettings } from "./Settings/AccountSettings"
 import { StaffSettings } from "./Settings/StaffSettings"
+import AccessSettings from "./Settings/AccessSettings"
 import { TaxSettings } from "./Settings/TaxSettings"
 import { SopSettings } from "./Settings/SopSettings"
 import { PrinterSettings } from "./Settings/PrinterSettings"
@@ -292,6 +293,15 @@ export default function Settings() {
                     )}
                     {user?.role === 'owner' && (
                         <Button
+                            variant={activeSection === "akses" ? "secondary" : "ghost"}
+                            className="w-full justify-start gap-3"
+                            onClick={() => setActiveSection("akses")}
+                        >
+                            <Users className="w-4 h-4" /> Hak Akses
+                        </Button>
+                    )}
+                    {user?.role === 'owner' && (
+                        <Button
                             variant={activeSection === "shift" ? "secondary" : "ghost"}
                             className="w-full justify-start gap-3"
                             onClick={() => setActiveSection("shift")}
@@ -477,6 +487,10 @@ export default function Settings() {
                                 </CardFooter>
                             </Card>
                         </div>
+                    )}
+
+                    {activeSection === "akses" && user?.role === 'owner' && (
+                        <AccessSettings />
                     )}
 
                     {activeSection === "shift" && user?.role === 'owner' && (

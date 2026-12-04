@@ -122,13 +122,39 @@ func RoleMiddleware(allowedRoles ...string) gin.HandlerFunc {
 		}
 
 		userRoleClean := strings.ToLower(strings.TrimSpace(roleStr))
+		staticAllowed := false
 		for _, role := range allowedRoles {
 			if userRoleClean == strings.ToLower(strings.TrimSpace(role)) {
+				staticAllowed = true
+				break
+			}
+		}
+
+		// Permission-aware: for mapped modules the effective level is authoritative.
+		module, mapped := resolveModule(c.Request.URL.Path)
+		if mapped && permUC != nil && userRoleClean != "owner" {
+			reqLevel := 1
+			if c.Request.Method != "GET" && c.Request.Method != "HEAD" && c.Request.Method != "OPTIONS" {
+				reqLevel = 2
+			}
+			eff := permUC.Effective(userRoleClean, module)
+			if eff >= reqLevel {
+				// permission grants access even if static list denies
 				c.Next()
+				return
+			}
+			// permission denies -> deny even if static list allowed
+			if staticAllowed {
+				c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden: izin tidak mencukupi"})
+				c.Abort()
 				return
 			}
 		}
 
+		if staticAllowed {
+			c.Next()
+			return
+		}
 		c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden: Insufficient permissions"})
 		c.Abort()
 	}

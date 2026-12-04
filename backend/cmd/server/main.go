@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -9,10 +10,10 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"encoding/json"
 	"singgah-pos-backend/internal/config"
 	"singgah-pos-backend/internal/database"
 	"singgah-pos-backend/internal/delivery/handler"
+	"singgah-pos-backend/internal/delivery/middleware"
 	"singgah-pos-backend/internal/pkg/jwt"
 	"singgah-pos-backend/internal/psak"
 	"singgah-pos-backend/internal/repository/postgres"
@@ -53,17 +54,18 @@ func main() {
 	webhookUsecase := usecase.NewWebhookUsecase(db)
 	bepUsecase := usecase.NewBEPUsecase(db)
 	outletUsecase := usecase.NewOutletUsecase(db)
-		cashRegisterUsecase := usecase.NewCashRegisterUsecase(db)
-		cashBookUsecase := usecase.NewCashBookUsecase(db)
-		productionTargetUsecase := usecase.NewProductionTargetUsecase(db)
-		stockOpnameUsecase := usecase.NewStockOpnameUsecase(db)
-		profitSharingUsecase := usecase.NewProfitSharingUsecase(db)
+	cashRegisterUsecase := usecase.NewCashRegisterUsecase(db)
+	cashBookUsecase := usecase.NewCashBookUsecase(db)
+	productionTargetUsecase := usecase.NewProductionTargetUsecase(db)
+	permissionUsecase := usecase.NewPermissionUsecase(db)
+	stockOpnameUsecase := usecase.NewStockOpnameUsecase(db)
+	profitSharingUsecase := usecase.NewProfitSharingUsecase(db)
 	accountUsecase := usecase.NewAccountUsecase(db)
 	journalUsecase := usecase.NewJournalUsecase(db)
 	loyaltyUsecase := usecase.NewLoyaltyUsecase(db)
 	cashbonUsecase := usecase.NewCashbonUsecase(db)
 	baristaUsecase := usecase.NewBaristaUsecase(db)
-		shiftConfigUsecase := usecase.NewShiftConfigUsecase(db)
+	shiftConfigUsecase := usecase.NewShiftConfigUsecase(db)
 	scheduleUsecase := usecase.NewScheduleUsecase(db)
 	attendanceUsecase := usecase.NewAttendanceUsecase(db)
 	shiftInstanceUsecase := usecase.NewShiftInstanceUsecase(db)
@@ -107,21 +109,22 @@ func main() {
 	}()
 
 	handlers := &routes.Handlers{
-		Auth:          handler.NewAuthHandler(authUsecase),
-		Product:       handler.NewProductHandler(productUsecase),
-		Order:         handler.NewOrderHandler(orderUsecase),
-		Inventory:     handler.NewInventoryHandler(inventoryUsecase),
-		Report:        handler.NewReportHandler(reportUsecase),
-		Expense:       handler.NewExpenseHandler(expenseUsecase),
-		Settings:      handler.NewSettingsHandler(settingsUsecase),
-		Webhook:       handler.NewWebhookHandler(webhookUsecase),
-		BEP:           handler.NewBEPHandler(bepUsecase),
-		Outlet:        handler.NewOutletHandler(outletUsecase),
-		CashRegister:  handler.NewCashRegisterHandler(cashRegisterUsecase),
-		CashBook:      handler.NewCashBookHandler(cashBookUsecase),
-		Backup:        handler.NewBackupHandler(db, &cfg),
-		Sync:          handler.NewSyncHandler(&cfg),
+		Auth:             handler.NewAuthHandler(authUsecase),
+		Product:          handler.NewProductHandler(productUsecase),
+		Order:            handler.NewOrderHandler(orderUsecase),
+		Inventory:        handler.NewInventoryHandler(inventoryUsecase),
+		Report:           handler.NewReportHandler(reportUsecase),
+		Expense:          handler.NewExpenseHandler(expenseUsecase),
+		Settings:         handler.NewSettingsHandler(settingsUsecase),
+		Webhook:          handler.NewWebhookHandler(webhookUsecase),
+		BEP:              handler.NewBEPHandler(bepUsecase),
+		Outlet:           handler.NewOutletHandler(outletUsecase),
+		CashRegister:     handler.NewCashRegisterHandler(cashRegisterUsecase),
+		CashBook:         handler.NewCashBookHandler(cashBookUsecase),
+		Backup:           handler.NewBackupHandler(db, &cfg),
+		Sync:             handler.NewSyncHandler(&cfg),
 		ProductionTarget: handler.NewProductionTargetHandler(productionTargetUsecase),
+		Permission:       handler.NewPermissionHandler(permissionUsecase),
 		StockOpname:      handler.NewStockOpnameHandler(stockOpnameUsecase),
 		ProfitSharing:    handler.NewProfitSharingHandler(profitSharingUsecase),
 		Account:          handler.NewAccountHandler(accountUsecase),
@@ -135,6 +138,8 @@ func main() {
 		Attendance:       handler.NewAttendanceHandler(attendanceUsecase),
 		ShiftInstance:    handler.NewShiftInstanceHandler(shiftInstanceUsecase),
 	}
+
+	middleware.SetPermissionUsecase(permissionUsecase)
 
 	r := gin.New()
 	r.Use(gin.Logger())

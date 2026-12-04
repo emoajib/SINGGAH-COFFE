@@ -23,6 +23,7 @@ type Handlers struct {
 	Backup           *handler.BackupHandler
 	Sync             *handler.SyncHandler
 	ProductionTarget *handler.ProductionTargetHandler
+	Permission       *handler.PermissionHandler
 	StockOpname      *handler.StockOpnameHandler
 	CashBook         *handler.CashBookHandler
 	ProfitSharing    *handler.ProfitSharingHandler
@@ -78,6 +79,7 @@ func SetupRoutes(r *gin.Engine, h *Handlers, db *gorm.DB) {
 		protected := api.Group("/")
 		protected.Use(middleware.APIRateLimiter())
 		protected.Use(middleware.AuthMiddleware(db))
+		protected.Use(middleware.PermissionMiddleware())
 		{
 			// Auth
 			protected.PUT("/auth/profile", h.Auth.UpdateProfile)
@@ -145,6 +147,11 @@ func SetupRoutes(r *gin.Engine, h *Handlers, db *gorm.DB) {
 
 			// Settings
 			protected.GET("/settings", h.Settings.GetSettings)
+
+			// Permissions (RBAC) — owner only, locked module
+			protected.GET("/permissions/me", h.Permission.GetMine)
+			protected.GET("/permissions", middleware.RoleMiddleware("owner"), h.Permission.GetMatrix)
+			protected.PUT("/permissions", middleware.RoleMiddleware("owner"), h.Permission.Save)
 			protected.POST("/settings", middleware.RoleMiddleware("owner"), h.Settings.UpdateSettings)
 			protected.POST("/settings/upload-logo", middleware.RoleMiddleware("owner"), h.Settings.UploadLogo)
 			// Expenses
