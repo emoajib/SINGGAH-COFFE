@@ -205,6 +205,22 @@ Perbaikan:
 
 Guardrail baru: lihat nomor 29–30 di atas.
 
+## Bagi Hasil Otomatis & Konservatif (BUG-038 / BUG-039) — 2026-12-04
+
+Gejala produksi: periode Desember 2026 menampilkan **Jatah Barista Rp 0** walau rincian per orang (ADIL/RIO/SALMAN) sudah punya nominal, dan "Update Data" tidak pernah menarik absensi Jadwal & Shift.
+
+Akar masalah:
+- `calcSharing` menimpa `result.KeeperAmount = 0` setelah `calcMultiShift` (mode multi-shift menghitung jatah per orang, bukan per pool) → kolom `keeper_amount` selalu 0.
+- `Recalculate` hanya menghitung ulang transaksi/kasbon; kehadiran hanya masuk lewat tombol "Sinkron Kehadiran" terpisah → satu klik tidak cukup.
+- Finalisasi tidak memeriksa apakah owner + barista + sisa kas = basis yang dibagi.
+- Rincian orang ditulis lewat koneksi di luar transaksi header periode.
+
+Perbaikan:
+- **BUG-038** (`1ae1ac8`): `keeper_amount = Σ amount barista` setelah `calcMultiShift`; tanpa kehadiran tetap 0 dan pool jadi sisa kas.
+- **BUG-039** (`e92c0e6`, `a1c737d`): `GetAll` menurunkan `keeper_amount` dari rincian orang (kolom DB = cache); `Recalculate` memanggil `attendanceFromOps` + `applyOpsAttendance` sehingga satu klik "Sinkronkan Data" sudah menarik absensi dan menghitung ulang hari libur; `Finalize` menolak pembagian dengan selisih > Rp 2; `BulkUpsert` rincian orang memakai `WithTx`.
+
+Hasil: "Sinkronkan Data" pada periode Desember langsung mengisi jatah barista dari absensi yang sudah disahkan manajer — tanpa langkah manual tambahan.
+
 ## Verifikasi Data Repair BUG-029 — 2026-12-04
 
 Diagnosa phpMyAdmin (01–04 Des 2026, status Completed):
@@ -236,3 +252,8 @@ Setelah deploy `2f358e8` (query konsisten) + data repair di atas, Total Penjuala
 10. **Jurnal void**: setiap event yang membuat jurnal harus punya pasangan void dengan source_type/source_id yang sama; `voidOriginalEntry` aman dipanggil walau jurnal belum ada.
 11. **Bagi hasil owner**: pakai reference Buku Kas `profit-sharing-owner:<id>` terpisah dari barista agar void tepat sasaran.
 12. **Angka asli kasbon** (`Amount`) tidak boleh diubah; semua sisa/potongan memakai `RemainingBalance` + `PeriodSettledAmount`.
+13. **Bagi Hasil multi-shift**: `keeper_amount` WAJIB = Σ amount barista (bukan 0, bukan pool mentah). Nilai yang dibaca API diturunkan dari rincian orang agar tidak bisa basi.
+14. **Satu klik, satu sumber data**: `Recalculate` wajib menarik kehadiran dari modul Jadwal & Shift (`attendanceFromOps`) sebelum menghitung; jangan menambah tombol sinkron baru.
+15. **Konservasi wajib dijaga**: owner + Σ barista + sisa kas harus sama dengan basis yang dibagi (toleransi Rp 2). `Finalize` menolak selisih lebih besar.
+16. **Jangan jalankan `backfill-linux` di server produksi tanpa `GOMAXPROCS=1 GOMEMLIMIT=200MiB`**, dan jangan biarkan proses itu hidup lama: dua proses `backfill-linux` yang nyangkut >1 hari menghabiskan kuota thread LVE sehingga muncul `fork: Resource temporarily unavailable` dan deploy/upload gagal. Cek `ps -ef | grep backfill` lalu `kill -9` bila perlu.
+17. **Jangan `gofmt -w .` di seluruh repo**: mayoritas file lama belum gofmt-clean sehingga menghasilkan diff 59 file tanpa perubahan logika. Format hanya file yang diubah.
