@@ -18,19 +18,21 @@ import (
 // menghilangkan tabrakan tulis (bridge-vs-form) yang membuat data seolah
 // "belum tersimpan".
 type AttendanceUsecase struct {
-	db      *gorm.DB
-	repo    repository.AttendanceRepository
-	shifts  repository.ShiftInstanceRepository
-	configs repository.ShiftConfigRepository
-	audit   *AuditWriter
+	db       *gorm.DB
+	repo     repository.AttendanceRepository
+	shifts   repository.ShiftInstanceRepository
+	configs  repository.ShiftConfigRepository
+	baristas repository.BaristaRepository
+	audit    *AuditWriter
 }
 
 func NewAttendanceUsecase(db *gorm.DB) *AttendanceUsecase {
 	return &AttendanceUsecase{
 		db: db, repo: postgres.NewAttendanceRepository(db),
-		shifts:  postgres.NewShiftInstanceRepository(db),
-		configs: postgres.NewShiftConfigRepository(db),
-		audit:   NewAuditWriter(db),
+		shifts:   postgres.NewShiftInstanceRepository(db),
+		configs:  postgres.NewShiftConfigRepository(db),
+		baristas: postgres.NewBaristaRepository(db),
+		audit:    NewAuditWriter(db),
 	}
 }
 
@@ -48,6 +50,16 @@ func (uc *AttendanceUsecase) Record(a *entity.Attendance, userID uint, userName 
 	}
 	if !validAttendanceStatus[a.Status] {
 		return domainErrors.NewInvalidInputError("status kehadiran tidak valid")
+	}
+	// BUG-040: nama barista wajib terisi. UI hanya mengirim barista_id, dan
+	// kolom denormalisasi yang kosong membuat sinkron Bagi Hasil tidak bisa
+	// mencocokkan kehadiran dengan nama orang di periode.
+	if strings.TrimSpace(a.BaristaName) == "" {
+		barista, err := uc.baristas.FindByID(a.BaristaID, a.OutletID)
+		if err != nil || barista == nil || strings.TrimSpace(barista.Name) == "" {
+			return domainErrors.NewInvalidInputError("barista tidak ditemukan pada outlet ini")
+		}
+		a.BaristaName = barista.Name
 	}
 	si, err := uc.shifts.FindByID(a.ShiftInstanceID, a.OutletID)
 	if err != nil {

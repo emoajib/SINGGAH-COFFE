@@ -24,6 +24,8 @@ func setupProfitSharingSyncDB(t *testing.T) *gorm.DB {
 		&models.ShiftConfig{},
 		&models.ShiftInstance{},
 		&models.Attendance{},
+		// BUG-040: sinkron kehadiran me-join baristas untuk fallback nama.
+		&models.Barista{},
 	); err != nil {
 		t.Fatalf("automigrate: %v", err)
 	}

@@ -101,9 +101,13 @@ func (r *attendanceRepository) FindByOutletRange(outletID uint, start, end strin
 		ShiftConfigID uint
 	}
 	var rows []row
+	// BUG-040: nama barista di attendances bisa kosong (input lama dari UI
+	// hanya mengirim barista_id). Jangan sampai sinkron Bagi Hasil gagal hanya
+	// karena kolom denormalisasi itu kosong — fallback ke nama di tabel baristas.
 	err := r.db.Table("attendances AS a").
-		Select("a.barista_id, a.barista_name, a.status, si.tanggal, si.shift_config_id").
+		Select("a.barista_id, COALESCE(NULLIF(TRIM(a.barista_name), ''), b.name, '') AS barista_name, a.status, si.tanggal, si.shift_config_id").
 		Joins("JOIN shift_instances AS si ON si.id = a.shift_instance_id").
+		Joins("LEFT JOIN baristas AS b ON b.id = a.barista_id").
 		Where("a.outlet_id = ? AND DATE(si.tanggal) BETWEEN DATE(?) AND DATE(?)", outletID, start, end).
 		Order("si.tanggal ASC").
 		Scan(&rows).Error

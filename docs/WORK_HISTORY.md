@@ -205,6 +205,22 @@ Perbaikan:
 
 Guardrail baru: lihat nomor 29–30 di atas.
 
+
+## Sinkron Kehadiran Gagal — BUG-040 — 2026-12-05
+
+Gejala: menekan "Sinkron Kehadiran" pada periode Desember menghasilkan "Tidak ada kehadiran yang cocok" padahal ada 6 absensi `hadir` di Jadwal & Shift.
+
+Diagnosa (query produksi): `attendances.barista_name` **kosong** pada semua baris, `shift_config_id` valid (1 & 2), `outlet_id` absensi = 1, tetapi periode 56 punya `outlet_id = 0` (legacy). Dua sebab sekaligus:
+- Form "Catat kehadiran" hanya mengirim `barista_id`; backend menyimpan `barista_name` apa adanya (kosong) → sinkron berbasis nama tidak menemukan siapa pun.
+- Sinkron memakai `period.OutletID` langsung, jadi periode legacy mencari kehadiran di outlet 0.
+
+Perbaikan:
+- `AttendanceUsecase.Record` mengisi `barista_name` dari tabel baristas (menolak bila barista tidak ada di outlet).
+- `FindByOutletRange` memakai `COALESCE(NULLIF(TRIM(a.barista_name),''), b.name)` lewat LEFT JOIN baristas → baris lama tetap bisa disinkronkan.
+- `SyncAttendanceFromOps` memakai `resolvePeriodOutlet` (periode legacy diadopsi ke outlet aktif, BUG-032).
+- Frontend mengirim `barista_name` juga (lapisan kedua).
+- Migration idempoten `2026-12-05_backfill_attendance_barista_name.sql` merapikan nama baris lama agar daftar kehadiran tidak tampil kosong.
+
 ## Bagi Hasil Otomatis & Konservatif (BUG-038 / BUG-039) — 2026-12-04
 
 Gejala produksi: periode Desember 2026 menampilkan **Jatah Barista Rp 0** walau rincian per orang (ADIL/RIO/SALMAN) sudah punya nominal, dan "Update Data" tidak pernah menarik absensi Jadwal & Shift.
@@ -257,3 +273,4 @@ Setelah deploy `2f358e8` (query konsisten) + data repair di atas, Total Penjuala
 15. **Konservasi wajib dijaga**: owner + Σ barista + sisa kas harus sama dengan basis yang dibagi (toleransi Rp 2). `Finalize` menolak selisih lebih besar.
 16. **Jangan jalankan `backfill-linux` di server produksi tanpa `GOMAXPROCS=1 GOMEMLIMIT=200MiB`**, dan jangan biarkan proses itu hidup lama: dua proses `backfill-linux` yang nyangkut >1 hari menghabiskan kuota thread LVE sehingga muncul `fork: Resource temporarily unavailable` dan deploy/upload gagal. Cek `ps -ef | grep backfill` lalu `kill -9` bila perlu.
 17. **Jangan `gofmt -w .` di seluruh repo**: mayoritas file lama belum gofmt-clean sehingga menghasilkan diff 59 file tanpa perubahan logika. Format hanya file yang diubah.
+18. **Kolom denormalisasi nama** (`attendances.barista_name`, `schedules.barista_name`) tidak boleh jadi satu-satunya kunci pencocokan: selalu sediakan fallback join ke tabel sumber (`baristas`) dan isi kolom itu saat menulis.

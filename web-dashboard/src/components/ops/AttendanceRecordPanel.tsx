@@ -38,7 +38,9 @@ export function AttendanceRecordPanel({ tanggal }: { tanggal: string }) {
         <Button size="sm" disabled={!inst || !barista || (luarJadwal && !alasan) || record.isPending}
           onClick={() => record.mutate({
             schedule_id: jadwalCocok?.id, shift_instance_id: Number(inst),
-            barista_id: Number(barista), status: "hadir", alasan,
+            barista_id: Number(barista),
+            barista_name: aktif.find((b: { id: number; name: string }) => b.id === Number(barista))?.name,
+            status: "hadir", alasan,
           }, {
             onSuccess: (a) => setMsg(a.disahkan ? "Tercatat & disahkan." : "Tercatat, menunggu persetujuan."),
             onError: (e) => setMsg("Gagal: " + (e as Error).message),

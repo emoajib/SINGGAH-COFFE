@@ -2095,8 +2095,11 @@ func (uc *ProfitSharingUsecase) SyncAttendanceFromOps(periodID, outletID uint) (
 	if err != nil {
 		return nil, domainErrors.NewNotFoundError("periode")
 	}
-	if outletID > 0 && period.OutletID != outletID {
-		return nil, domainErrors.NewNotFoundError("periode")
+	// BUG-040: periode legacy (outlet_id = 0) diadopsi ke outlet aktif seperti
+	// pada Recalculate/Finalize (BUG-032). Tanpa ini sinkron mencari kehadiran
+	// di outlet 0 dan selalu berakhir "tidak ada kehadiran yang cocok".
+	if _, err := uc.resolvePeriodOutlet(period, outletID, uc.db); err != nil {
+		return nil, err
 	}
 	if period.Status != "draft" {
 		return nil, domainErrors.NewInvalidInputError("hanya periode draft yang bisa disinkronkan kehadirannya")

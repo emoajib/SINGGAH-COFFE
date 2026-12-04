@@ -23,6 +23,7 @@ func setupBug039DB(t *testing.T) (*gorm.DB, *ProfitSharingUsecase) {
 		&models.ShiftConfig{},
 		&models.ShiftInstance{},
 		&models.Attendance{},
+		&models.Barista{},
 		&models.Order{},
 		&models.OrderItem{},
 		&models.Expense{},
