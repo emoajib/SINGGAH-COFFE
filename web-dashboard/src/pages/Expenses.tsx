@@ -140,6 +140,7 @@ export default function Expenses() {
         cost_type: "variable",
         payment_method: "Cash",
         description: "",
+        proof_url: "",
         date: new Date().toISOString().split('T')[0]
     })
 
@@ -309,6 +310,7 @@ export default function Expenses() {
                 cost_type: exp.cost_type || "variable",
                 payment_method: exp.payment_method || "Cash",
                 description: exp.description,
+                proof_url: (exp as any).proof_url || "",
                 date: expDate.toISOString().split('T')[0]
             })
         } else {
@@ -320,6 +322,7 @@ export default function Expenses() {
                 cost_type: exp.cost_type || "variable",
                 payment_method: exp.payment_method || "Cash",
                 description: exp.description,
+                proof_url: (exp as any).proof_url || "",
                 date: new Date().toISOString().split('T')[0]
             })
         }
@@ -1404,6 +1407,14 @@ export default function Expenses() {
                             value={formData.description}
                             onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                             className={formData.category === 'Lainnya' && !formData.description?.trim() ? 'border-rose-400 bg-rose-50/20' : ''}
+                        />
+                    </div>
+                    <div className="space-y-1.5">
+                        <label className="text-xs font-semibold uppercase tracking-wider text-slate-700">Bukti (URL, opsional)</label>
+                        <Input
+                            placeholder="https://... (opsional)"
+                            value={(formData as any).proof_url || ''}
+                            onChange={(e) => setFormData({ ...formData, proof_url: e.target.value } as any)}
                         />
                     </div>
                 </div>

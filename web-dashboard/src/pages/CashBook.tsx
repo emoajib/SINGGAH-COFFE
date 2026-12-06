@@ -6,8 +6,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card"
 import { Button } from "../components/ui/button"
 import { Input } from "../components/ui/input"
 import { Dialog } from "../components/ui/dialog"
-import { Search, Plus, Loader2, Trash2, Pencil, Wallet, TrendingUp, Filter, RefreshCw, Banknote, CreditCard, ArrowLeftRight } from "lucide-react"
+import { Search, Plus, Loader2, Trash2, Pencil, Wallet, TrendingUp, Filter, RefreshCw, Banknote, CreditCard, ArrowLeftRight, Package } from "lucide-react"
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts"
 import { useCashBook } from "../hooks/useCashBook"
+import { useStockValuation } from "../hooks/useIngredients"
 import { useToast } from "../hooks/use-toast"
 import { formatNumber } from "../lib/utils"
 import ExchangeCashModal from "../components/cash/ExchangeCashModal"
@@ -19,12 +21,15 @@ export default function CashBookPage() {
   const [endDate, setEndDate] = useState("")
   const [methodFilter, setMethodFilter] = useState("")
   const [typeFilter, setTypeFilter] = useState("")
+  const [categoryFilter, setCategoryFilter] = useState("")
 
+  const { data: stockValuation } = useStockValuation()
   const { items, isLoading, refetch, createMut, updateMut, deleteMut, syncMut } = useCashBook({
     start: startDate || undefined,
     end: endDate || undefined,
     method: methodFilter || undefined,
     type: typeFilter || undefined,
+    category: categoryFilter || undefined,
   })
 
   // Vetted by AI - Manual Review Required by Senior Engineer/Manager
@@ -41,6 +46,7 @@ export default function CashBookPage() {
     amount: 0,
     description: '',
     reference: '',
+    proof_url: '',
   })
 
   const { toast } = useToast()
@@ -65,6 +71,20 @@ export default function CashBookPage() {
 
   const totalSaldo = totalIncome - totalExpense
 
+  // Ringkasan per kategori (R5)
+  const bahanExpense = items.filter(i => i.type === "expense" && (i.category || "").toLowerCase().includes("bahan")).reduce((s, i) => s + i.amount, 0)
+  const totalExpenseAll = items.filter(i => i.type === "expense").reduce((s, i) => s + i.amount, 0)
+  const totalIncomeAll = items.filter(i => i.type === "income").reduce((s, i) => s + i.amount, 0)
+
+  // Tren pengeluaran bahan baku per bahan (parse "Pembelian: <nama>")
+  const perBahanMap = new Map<string, number>()
+  items.filter(i => i.type === "expense" && (i.category || "").toLowerCase().includes("bahan")).forEach(i => {
+    const m = i.description.match(/Pembelian:\s*(.+)/i)
+    const name = m ? m[1].trim() : (i.description || "Bahan")
+    perBahanMap.set(name, (perBahanMap.get(name) || 0) + i.amount)
+  })
+  const perBahanData = Array.from(perBahanMap.entries()).map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount)
+
   const openAdd = () => {
     setEditing(null)
     setFormData({
@@ -76,6 +96,7 @@ export default function CashBookPage() {
       amount: 0,
       description: '',
       reference: '',
+      proof_url: '',
     })
     setIsModalOpen(true)
   }
@@ -91,6 +112,7 @@ export default function CashBookPage() {
       amount: it.amount,
       description: it.description,
       reference: it.reference,
+      proof_url: (it as any).proof_url || '',
     })
     setIsModalOpen(true)
   }
@@ -160,6 +182,75 @@ export default function CashBookPage() {
         </div>
       </div>
 
+      {/* R5: Panel nilai persediaan (aset) + ringkasan bahan baku */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card className="border-none shadow-sm bg-gradient-to-br from-amber-50 to-orange-50 border-l-4 border-amber-500">
+          <CardHeader className="flex flex-row items-center justify-between pb-1">
+            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-amber-800">Nilai Persediaan (Aset)</CardTitle>
+            <Package className="w-4 h-4 text-amber-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-amber-900">Rp {formatNumber(Math.round(stockValuation?.total_value || 0))}</div>
+            <div className="text-[11px] text-amber-700 mt-1 flex flex-col gap-0.5">
+              <span>Gudang: Rp {formatNumber(Math.round(stockValuation?.warehouse_value || 0))}</span>
+              <span>Kedai: Rp {formatNumber(Math.round(stockValuation?.kedai_value || 0))}</span>
+            </div>
+            <p className="text-[10px] text-amber-600 mt-1">Aset, bukan kas. Lihat tab Bahan untuk detail.</p>
+          </CardContent>
+        </Card>
+
+        <Card className="border-none shadow-sm bg-gradient-to-br from-rose-50 to-pink-50 border-l-4 border-rose-500">
+          <CardHeader className="flex flex-row items-center justify-between pb-1">
+            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-rose-800">Pengeluaran Bahan Baku</CardTitle>
+            <Wallet className="w-4 h-4 text-rose-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-rose-900">Rp {formatNumber(Math.round(bahanExpense))}</div>
+            <p className="text-[11px] text-rose-700 mt-1">Dari entri Buku Kas kategori Bahan Baku</p>
+          </CardContent>
+        </Card>
+
+        <Card className="border-none shadow-sm bg-gradient-to-br from-slate-50 to-gray-100 border-l-4 border-slate-400">
+          <CardHeader className="flex flex-row items-center justify-between pb-1">
+            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-700">Total Pengeluaran</CardTitle>
+            <TrendingUp className="w-4 h-4 text-slate-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-slate-900">Rp {formatNumber(Math.round(totalExpenseAll))}</div>
+            <p className="text-[11px] text-slate-600 mt-1">Semua kategori</p>
+          </CardContent>
+        </Card>
+
+        <Card className="border-none shadow-sm bg-gradient-to-br from-emerald-50 to-teal-50 border-l-4 border-emerald-500">
+          <CardHeader className="flex flex-row items-center justify-between pb-1">
+            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-emerald-800">Total Pemasukan</CardTitle>
+            <Banknote className="w-4 h-4 text-emerald-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-emerald-900">Rp {formatNumber(Math.round(totalIncomeAll))}</div>
+            <p className="text-[11px] text-emerald-700 mt-1">Penjualan & lainnya</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {perBahanData.length > 0 && (
+        <Card className="border-none shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-sm font-bold text-slate-800">Pengeluaran Bahan Baku per Bahan</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={Math.max(160, perBahanData.length * 28)}>
+              <BarChart data={perBahanData} layout="vertical" margin={{ left: 10, right: 20 }}>
+                <XAxis type="number" tickFormatter={(v) => formatNumber(v)} />
+                <YAxis type="category" dataKey="name" width={140} tick={{ fontSize: 11 }} />
+                <Tooltip formatter={(v: number) => `Rp ${formatNumber(Math.round(v))}`} />
+                <Bar dataKey="amount" fill="#f43f5e" radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Filter Bar */}
       <Card className="border-none shadow-sm">
         <CardContent className="pt-0 pb-4">
@@ -192,7 +283,18 @@ export default function CashBookPage() {
                 <option value="expense">Pengeluaran</option>
               </select>
             </div>
-            <Button variant="outline" size="sm" onClick={() => { setStartDate(""); setEndDate(""); setMethodFilter(""); setTypeFilter("") }}>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-gray-500">Kategori</label>
+              <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}
+                className="flex h-10 w-40 rounded-md border border-input bg-background px-3 py-2 text-sm">
+                <option value="">Semua</option>
+                <option value="Bahan Baku">Bahan Baku</option>
+                <option value="Gaji & Upah">Gaji & Upah</option>
+                <option value="Operasional">Operasional</option>
+                <option value="Bagi Hasil Owner">Bagi Hasil Owner</option>
+              </select>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => { setStartDate(""); setEndDate(""); setMethodFilter(""); setTypeFilter(""); setCategoryFilter("") }}>
               <Filter className="w-4 h-4 mr-1" /> Hapus Filter
             </Button>
           </div>
@@ -465,6 +567,10 @@ export default function CashBookPage() {
           <div className="space-y-2">
             <label className="text-sm font-medium">Referensi (opsional)</label>
             <Input value={formData.reference} onChange={(e) => setFormData({ ...formData, reference: e.target.value })} placeholder="cth. order_id, exp_123, trx_inv" />
+          </div>
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Bukti (URL, opsional)</label>
+            <Input value={formData.proof_url || ''} onChange={(e) => setFormData({ ...formData, proof_url: e.target.value })} placeholder="https://... (opsional)" />
           </div>
         </div>
       </Dialog>

@@ -46,8 +46,9 @@ func (h *CashBookHandler) GetCashBooks(c *gin.Context) {
 	end := c.Query("end")
 	method := c.Query("method")
 	tipe := c.Query("type")
+	category := c.Query("category")
 
-	items, err := h.cashBookUsecase.GetAllFiltered(start, end, method, tipe, outletID)
+	items, err := h.cashBookUsecase.GetAllFiltered(start, end, method, tipe, category, outletID)
 	if err != nil {
 		log.Printf("[ERROR] GetCashBooks failed: %v", err)
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})

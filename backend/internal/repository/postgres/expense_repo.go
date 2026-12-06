@@ -91,6 +91,7 @@ func (r *expenseRepository) Create(expense *entity.Expense) error {
 		Date:            expense.Date,
 		Description:     expense.Description,
 		Notes:           expense.Notes,
+		ProofURL:        expense.ProofURL,
 		OutletID:        expense.OutletID,
 		ShiftInstanceID: expense.ShiftInstanceID,
 		IsShared:        expense.IsShared,
@@ -117,6 +118,7 @@ func (r *expenseRepository) Update(expense *entity.Expense) error {
 		"date":              expense.Date,
 		"description":       expense.Description,
 		"notes":             expense.Notes,
+		"proof_url":         expense.ProofURL,
 		"shift_instance_id": expense.ShiftInstanceID,
 		"is_shared":         expense.IsShared,
 	}).Error
@@ -264,6 +266,7 @@ func toDomainExpense(m *models.Expense) *entity.Expense {
 		Date:            m.Date,
 		Description:     m.Description,
 		Notes:           m.Notes,
+		ProofURL:        m.ProofURL,
 		OutletID:        m.OutletID,
 		ShiftInstanceID: m.ShiftInstanceID,
 		IsShared:        m.IsShared,

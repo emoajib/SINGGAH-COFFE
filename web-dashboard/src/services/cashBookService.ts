@@ -7,6 +7,7 @@ export const CashBookService = {
     end?: string
     method?: string
     type?: string
+    category?: string
   }): Promise<CashBook[]> => {
     const response = await api.get<CashBook[]>('/cash-book', { params })
     return response.data

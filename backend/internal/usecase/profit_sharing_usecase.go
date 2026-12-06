@@ -1748,6 +1748,30 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 					}
 				}
 			} else {
+				// R5: jatah owner juga dicatat di Data Pengeluaran (kategori
+				// "Bagi Hasil Owner") agar nominalnya terlihat di menu
+				// Pengeluaran. Baris ini dikecualikan dari dasar bagi hasil
+				// lewat filter notes "profit_sharing_period_<id>" (BUG-012).
+				// Jurnal tetap DR 3103 Prive / CR Kas (emitOwnerPayout) —
+				// TIDAK emit expense.created agar tidak ada jurnal ganda.
+				ownerExpense := models.Expense{
+					Title:         fmt.Sprintf("Bagi Hasil: Pemilik"),
+					Amount:        p.Amount,
+					Category:      "Bagi Hasil Owner",
+					CostType:      "variable",
+					PaymentMethod: cashBookEntry.Method,
+					Date:          time.Now(),
+					Description:   desc,
+					Notes:         fmt.Sprintf("profit_sharing_period_%d", existing.ID),
+					OutletID:      effectiveOutlet,
+				}
+				if ownerExpense.PaymentMethod == "" {
+					ownerExpense.PaymentMethod = "Lainnya"
+				}
+				if err := tx.Create(&ownerExpense).Error; err != nil {
+					return err
+				}
+
 				// BUG-013: pembayaran owner = prive (DR 3103 / CR Kas).
 				ownerCashBookModel := &models.CashBook{
 					OutletID:    cashBookEntry.OutletID,

@@ -88,6 +88,7 @@ func (h *ExpenseHandler) CreateExpense(c *gin.Context) {
 		Date:          parseDate(req.Date),
 		Description:   req.Description,
 		Notes:         req.Notes,
+		ProofURL:      req.ProofURL,
 	}
 
 	// Vetted by AI - Manual Review Required by Senior Engineer/Manager
@@ -138,6 +139,7 @@ func (h *ExpenseHandler) UpdateExpense(c *gin.Context) {
 		Date:          parseDate(req.Date),
 		Description:   req.Description,
 		Notes:         req.Notes,
+		ProofURL:      req.ProofURL,
 	}
 
 	result, err := h.expenseUsecase.Update(uint(id), expense, getOutletID(c))

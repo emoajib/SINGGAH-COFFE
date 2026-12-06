@@ -233,7 +233,7 @@ type ProfitSharingPeriodRepository interface {
 
 // CashBookRepository defines data access for the owner-only Buku Kas
 type CashBookRepository interface {
-	FindAllRange(start, end, method, tipe string, outletID ...uint) ([]entity.CashBook, error)
+	FindAllRange(start, end, method, tipe, category string, outletID ...uint) ([]entity.CashBook, error)
 	FindByID(id uint) (*entity.CashBook, error)
 	Create(c *entity.CashBook) error
 	// CreateIfAbsent menyimpan entri hanya jika `reference` belum ada (D2, race-safe).

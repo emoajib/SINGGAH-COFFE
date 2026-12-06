@@ -19,7 +19,7 @@ func NewCashBookRepository(db *gorm.DB) *cashBookRepository {
 	return &cashBookRepository{db: db}
 }
 
-func (r *cashBookRepository) FindAllRange(start, end, method, tipe string, outletID ...uint) ([]entity.CashBook, error) {
+func (r *cashBookRepository) FindAllRange(start, end, method, tipe, category string, outletID ...uint) ([]entity.CashBook, error) {
 	tx := r.db.Order("date desc, id desc")
 	if start != "" {
 		tx = tx.Where("DATE(date) >= ?", start)
@@ -32,6 +32,9 @@ func (r *cashBookRepository) FindAllRange(start, end, method, tipe string, outle
 	}
 	if tipe != "" {
 		tx = tx.Where("type = ?", tipe)
+	}
+	if category != "" {
+		tx = tx.Where("category = ?", category)
 	}
 	tx = scopeOutlet(tx, "cash_books", outletID...)
 	var ms []models.CashBook
@@ -63,6 +66,7 @@ func (r *cashBookRepository) Create(c *entity.CashBook) error {
 		InvestorName: c.InvestorName,
 		Amount:       c.Amount,
 		Description:  c.Description,
+		Category:     c.Category,
 		Reference:    c.Reference,
 		CreatedBy:    c.CreatedBy,
 	}
@@ -91,6 +95,7 @@ func (r *cashBookRepository) CreateIfAbsent(c *entity.CashBook) (bool, error) {
 		InvestorName: c.InvestorName,
 		Amount:       c.Amount,
 		Description:  c.Description,
+		Category:     c.Category,
 		Reference:    c.Reference,
 		CreatedBy:    c.CreatedBy,
 	}
@@ -122,6 +127,7 @@ func (r *cashBookRepository) CreateIfAbsentTx(tx *gorm.DB, c *entity.CashBook) (
 		InvestorName: c.InvestorName,
 		Amount:       c.Amount,
 		Description:  c.Description,
+		Category:     c.Category,
 		Reference:    c.Reference,
 		CreatedBy:    c.CreatedBy,
 	}
@@ -327,6 +333,7 @@ func toDomainCashBook(m *models.CashBook) *entity.CashBook {
 		InvestorName: m.InvestorName,
 		Amount:       m.Amount,
 		Description:  m.Description,
+		Category:     m.Category,
 		Reference:    m.Reference,
 		CreatedBy:    m.CreatedBy,
 		CreatedAt:    m.CreatedAt,

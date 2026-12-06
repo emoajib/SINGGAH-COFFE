@@ -102,14 +102,14 @@ func (uc *InventoryUsecase) CreateIngredient(req *entity.Ingredient, outletID ..
 }
 
 func (uc *InventoryUsecase) UpdateStock(ingredientID uint, mutationType string, quantity float64, notes string, isPurchase bool, updateMasterPrice bool, newCost float64, outletID ...uint) error {
-	return uc.UpdateStockWithLocation(ingredientID, mutationType, quantity, notes, isPurchase, updateMasterPrice, newCost, "kedai", "", outletID...)
+	return uc.UpdateStockWithLocation(ingredientID, mutationType, quantity, notes, isPurchase, updateMasterPrice, newCost, "Cash", "kedai", "", outletID...)
 }
 
 // UpdateStockWithLocation adalah versi extended dari UpdateStock yang mendukung dual-location stock.
 // location: "warehouse" (stok gudang) atau "kedai" (stok operasional bar).
 // Untuk pembelian (isPurchase=true), stok masuk ke location yang ditentukan.
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
-func (uc *InventoryUsecase) UpdateStockWithLocation(ingredientID uint, mutationType string, quantity float64, notes string, isPurchase bool, updateMasterPrice bool, newCost float64, location string, idempotencyKey string, outletID ...uint) error {
+func (uc *InventoryUsecase) UpdateStockWithLocation(ingredientID uint, mutationType string, quantity float64, notes string, isPurchase bool, updateMasterPrice bool, newCost float64, paymentMethod string, location string, idempotencyKey string, outletID ...uint) error {
 	return uc.db.Transaction(func(tx *gorm.DB) error {
 		mutationRepo := postgres.NewStockMutationRepository(tx)
 		ingredientRepo := postgres.NewIngredientRepository(tx)
@@ -121,6 +121,9 @@ func (uc *InventoryUsecase) UpdateStockWithLocation(ingredientID uint, mutationT
 		}
 		if location == "" {
 			location = "kedai"
+		}
+		if strings.TrimSpace(paymentMethod) == "" {
+			paymentMethod = "Cash"
 		}
 
 		// Vetted by AI - Manual Review Required by Senior Engineer/Manager
@@ -190,9 +193,9 @@ func (uc *InventoryUsecase) UpdateStockWithLocation(ingredientID uint, mutationT
 				Amount:        absQuantity * costToUse,
 				Category:      "Bahan Baku",
 				CostType:      "variable",
-				PaymentMethod: "Cash",
+				PaymentMethod: paymentMethod,
 				Date:          time.Now(),
-				Description:   "Auto-generated from Stock In (tunai)",
+				Description:   "Auto-generated from Stock In (" + paymentMethod + ")",
 				Notes:         notes,
 				OutletID:      oid,
 			}
@@ -209,7 +212,7 @@ func (uc *InventoryUsecase) UpdateStockWithLocation(ingredientID uint, mutationT
 					"id":             exp.ID,
 					"amount":         exp.Amount,
 					"category":       exp.Category,
-					"payment_method": "Cash",
+					"payment_method": paymentMethod,
 					"outlet_id":      oid,
 					"date":           exp.Date.Format("2006-01-02"),
 					"title":          exp.Title,

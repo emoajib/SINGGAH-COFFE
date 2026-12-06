@@ -13,6 +13,7 @@ type Expense struct {
 	Date          time.Time
 	Description   string
 	Notes         string
+	ProofURL      string
 	CreatedAt     time.Time
 	OutletID      uint
 	// ShiftInstanceID menandai biaya langsung; NULL + IsShared = biaya bersama.
@@ -31,6 +32,7 @@ type ExpenseResponse struct {
 	Date          time.Time `json:"date"`
 	Description   string    `json:"description"`
 	Notes         string    `json:"notes"`
+	ProofURL      string    `json:"proof_url"`
 	CreatedAt     time.Time `json:"created_at"`
 }
 
@@ -49,6 +51,7 @@ func (e *Expense) ToResponse() ExpenseResponse {
 		Date:          e.Date,
 		Description:   e.Description,
 		Notes:         e.Notes,
+		ProofURL:      e.ProofURL,
 		CreatedAt:     e.CreatedAt,
 	}
 }

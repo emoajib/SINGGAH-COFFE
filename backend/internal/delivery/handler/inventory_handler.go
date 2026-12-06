@@ -219,6 +219,7 @@ func (h *InventoryHandler) UpdateStock(c *gin.Context) {
 		req.IsPurchase,
 		req.UpdateMasterPrice,
 		req.NewCostPerUnit,
+		req.PaymentMethod,
 		location,
 		idempotencyKeyFromHeader(c),
 		getOutletID(c),

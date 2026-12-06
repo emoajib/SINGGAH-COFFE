@@ -13,6 +13,7 @@ type CashBook struct {
 	InvestorName string    // nama investor (opsional)
 	Amount       float64
 	Description  string
+	Category     string
 	Reference    string
 	CreatedBy    uint
 	CreatedAt    time.Time
@@ -28,6 +29,7 @@ type CashBookResponse struct {
 	InvestorName string    `json:"investor_name"`
 	Amount       float64   `json:"amount"`
 	Description  string    `json:"description"`
+	Category     string    `json:"category"`
 	Reference    string    `json:"reference"`
 	CreatedBy    uint      `json:"created_by"`
 	CreatedAt    time.Time `json:"created_at"`
@@ -44,6 +46,7 @@ func (c *CashBook) ToResponse() CashBookResponse {
 		InvestorName: c.InvestorName,
 		Amount:       c.Amount,
 		Description:  c.Description,
+		Category:     c.Category,
 		Reference:    c.Reference,
 		CreatedBy:    c.CreatedBy,
 		CreatedAt:    c.CreatedAt,

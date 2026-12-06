@@ -37,8 +37,8 @@ func mapCashBookMethod(paymentMethod string) string {
 	}
 }
 
-func (uc *CashBookUsecase) GetAllFiltered(start, end, method, tipe string, outletID ...uint) ([]entity.CashBookResponse, error) {
-	items, err := uc.cashBookRepo.FindAllRange(start, end, method, tipe, outletID...)
+func (uc *CashBookUsecase) GetAllFiltered(start, end, method, tipe, category string, outletID ...uint) ([]entity.CashBookResponse, error) {
+	items, err := uc.cashBookRepo.FindAllRange(start, end, method, tipe, category, outletID...)
 	if err != nil {
 		return nil, err
 	}

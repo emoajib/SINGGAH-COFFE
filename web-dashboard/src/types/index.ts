@@ -105,6 +105,7 @@ export interface CreateStockMutationRequest {
   quantity: number
   notes?: string
   is_purchase?: boolean
+  payment_method?: string
   update_master_price?: boolean
   new_cost_per_unit?: number
   location?: string  // 'warehouse' | 'kedai' (default: 'kedai')
@@ -267,6 +268,7 @@ export interface Expense {
   date: string
   description?: string
   notes?: string
+  proof_url?: string
   outlet_id?: number
   created_at?: string
 }
@@ -483,6 +485,7 @@ export interface CashBook {
   investor_name?: string
   amount: number
   description: string
+  category?: string
   reference: string
   created_by: number
   created_at: string

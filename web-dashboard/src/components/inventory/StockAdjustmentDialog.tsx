@@ -33,6 +33,7 @@ interface StockAdjustmentDialogProps {
         updateMasterPrice: boolean;
         newPrice: number;
         location: string; // 'warehouse' | 'kedai'
+        paymentMethod?: 'Cash' | 'QRIS';
     }) => Promise<void>;
     isLoading?: boolean;
     defaultLocation?: 'warehouse' | 'kedai';
@@ -66,6 +67,7 @@ export const StockAdjustmentDialog: React.FC<StockAdjustmentDialogProps> = ({
     const [price, setPrice] = useState<number>(ingredient?.cost_per_unit || 0);
     const [isPurchase, setIsPurchase] = useState(true);
     const [updateMasterPrice, setUpdateMasterPrice] = useState(false);
+    const [paymentMethod, setPaymentMethod] = useState<'Cash' | 'QRIS'>('Cash');
 
     // Stok aktif sesuai lokasi yang dipilih untuk audit
     const locationStock = location === 'warehouse'
@@ -83,6 +85,7 @@ export const StockAdjustmentDialog: React.FC<StockAdjustmentDialogProps> = ({
             setPrice(ingredient.cost_per_unit || 0);
             setIsPurchase(true);
             setUpdateMasterPrice(false);
+            setPaymentMethod('Cash');
         }
     }, [isOpen, ingredient, initialType]);
 
@@ -137,6 +140,7 @@ export const StockAdjustmentDialog: React.FC<StockAdjustmentDialogProps> = ({
                 ? (isPurchase ? `Pembelian Bahan Masuk ke ${location === 'warehouse' ? 'Gudang' : 'Kedai'}` : `Koreksi Stok Masuk (${location === 'warehouse' ? 'Gudang' : 'Kedai'})`)
                 : `Koreksi Stok Keluar / Limbah (${location === 'warehouse' ? 'Gudang' : 'Kedai'})`,
             location,
+            paymentMethod: activeMode === 'IN' && isPurchase ? paymentMethod : 'Cash',
         });
     };
 
@@ -394,6 +398,16 @@ export const StockAdjustmentDialog: React.FC<StockAdjustmentDialogProps> = ({
                                         </span>
                                     </label>
                                 </div>
+                                {isPurchase && (
+                                    <div className="space-y-1">
+                                        <label className="text-xs font-medium text-gray-500">Metode Pembayaran</label>
+                                        <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as 'Cash' | 'QRIS')}
+                                            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
+                                            <option value="Cash">Cash (Tunai)</option>
+                                            <option value="QRIS">QRIS / Transfer</option>
+                                        </select>
+                                    </div>
+                                )}
 
                                 {/* Master Price Update Toggle */}
                                 <div className={`flex items-start gap-3 p-4 rounded-xl border transition-all ${updateMasterPrice ? 'bg-amber-50 border-amber-200' : 'bg-slate-50/50 border-slate-100 hover:bg-slate-50'}`}>

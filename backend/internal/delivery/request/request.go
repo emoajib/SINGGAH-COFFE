@@ -120,6 +120,7 @@ type StockMutationRequest struct {
 	IsPurchase        bool    `json:"is_purchase"`
 	UpdateMasterPrice bool    `json:"update_master_price"`
 	NewCostPerUnit    float64 `json:"new_cost_per_unit"`
+	PaymentMethod     string  `json:"payment_method" binding:"omitempty,oneof=Cash QRIS Lainnya"`
 }
 
 type TransferStockRequest struct {
@@ -140,6 +141,7 @@ type CreateExpenseRequest struct {
 	Date          string  `json:"date" binding:"required"`
 	Description   string  `json:"description"`
 	Notes         string  `json:"notes"`
+	ProofURL      string  `json:"proof_url"`
 }
 
 // ⚠️ Vetted by SOSIOMEN - Manual Review Required by Senior Engineer/Manager

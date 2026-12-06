@@ -397,6 +397,7 @@ const ProductManagement: React.FC = () => {
                             is_purchase: data.isPurchase,
                             update_master_price: data.updateMasterPrice,
                             new_cost_per_unit: data.newPrice,
+                            payment_method: data.paymentMethod || 'Cash',
                             location: data.location || 'kedai',
                         });
                         setRestockModal({ ...restockModal, isOpen: false });

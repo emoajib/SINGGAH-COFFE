@@ -137,7 +137,7 @@ func TestEndToEnd_CashFlowAndShiftSimulation(t *testing.T) {
 
 	// 7. Step 6: Verifikasi Buku Kas (Cash Book)
 	cashBookRepo := postgres.NewCashBookRepository(db)
-	cashBooks, err := cashBookRepo.FindAllRange("", "", "", "", outlet.ID)
+	cashBooks, err := cashBookRepo.FindAllRange("", "", "", "", "", outlet.ID)
 	require.NoError(t, err)
 	for _, cb := range cashBooks {
 		t.Logf("CashBook Entry: ID=%d OutletID=%d Method=%s Type=%s Amount=%.0f Desc=%s Ref=%s", cb.ID, cb.OutletID, cb.Method, cb.Type, cb.Amount, cb.Description, cb.Reference)

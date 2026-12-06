@@ -7,6 +7,7 @@ export interface CashBookParams {
   end?: string
   method?: string
   type?: string
+  category?: string
 }
 
 export function useCashBook(params: CashBookParams) {

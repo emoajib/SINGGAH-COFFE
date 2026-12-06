@@ -179,6 +179,7 @@ type Expense struct {
 	Date          time.Time `json:"date" gorm:"index;index:idx_expenses_outlet_date"`
 	Description   string    `json:"description"`
 	Notes         string    `json:"notes"`
+	ProofURL      string    `json:"proof_url" gorm:"type:varchar(500);default:''"`
 	OutletID      uint      `json:"outlet_id" gorm:"index;index:idx_expenses_outlet_date"`
 	// ShiftInstanceID menandai biaya LANGSUNG shift; NULL + IsShared=true
 	// berarti biaya BERSAMA periode yang dialokasikan proporsional.
@@ -242,6 +243,7 @@ type CashBook struct {
 	InvestorName string    `json:"investor_name" gorm:"type:varchar(100);default:''"`
 	Amount       float64   `json:"amount"`
 	Description  string    `json:"description"`
+	Category     string    `json:"category" gorm:"type:varchar(50);default:'';index"` // kategori pengeluaran (Bahan Baku, Gaji & Upah, ...)
 	Reference    string    `json:"reference" gorm:"index:idx_cb_outlet_ref,priority:2;index"` // optional: order_id, expense_id, etc.
 	CreatedBy    uint      `json:"created_by" gorm:"index"`
 }

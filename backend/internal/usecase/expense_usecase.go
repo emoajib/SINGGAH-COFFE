@@ -66,6 +66,7 @@ func syncExpenseToCashBook(cashBookRepo repository.CashBookRepository, expense *
 		Type:        "expense",
 		Amount:      expense.Amount,
 		Description: "Pengeluaran: " + expense.Title,
+		Category:    expense.Category,
 		Reference:   ref,
 	})
 }

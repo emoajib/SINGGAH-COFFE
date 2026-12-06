@@ -305,11 +305,11 @@ func TestInventoryUsecase_UpdateStockIdempotent(t *testing.T) {
 		Name: "Susu UHT", Unit: "ml", CurrentStock: 100, KedaiStock: 100, MinStock: 10, CostPerUnit: 20,
 	}, 1)
 
-	err := uc.UpdateStockWithLocation(ing.ID, "OUT", 20, "Pemakaian", false, false, 0, "kedai", "sync-key-001", 1)
+	err := uc.UpdateStockWithLocation(ing.ID, "OUT", 20, "Pemakaian", false, false, 0, "Cash", "kedai", "sync-key-001", 1)
 	assert.NoError(t, err)
 
 	// Retry (mis. antrean sync offline mengirim ulang request yang sama).
-	err = uc.UpdateStockWithLocation(ing.ID, "OUT", 20, "Pemakaian", false, false, 0, "kedai", "sync-key-001", 1)
+	err = uc.UpdateStockWithLocation(ing.ID, "OUT", 20, "Pemakaian", false, false, 0, "Cash", "kedai", "sync-key-001", 1)
 	assert.NoError(t, err)
 
 	got, _ := uc.GetByID(ing.ID)
