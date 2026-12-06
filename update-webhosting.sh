@@ -129,11 +129,17 @@ echo "   ✅ Backend stopped"
 echo ""
 echo "📤 Step 4: Deploying new files..."
 cd "$PROJ_DIR"
-# Download deploy.tar.gz if not present locally
-# Use releases/latest (non-prerelease) so we always get the newest build
-if [ ! -f deploy.tar.gz ]; then
-    echo "   Downloading deploy.tar.gz from GitHub (latest release)..."
-    curl -sL -o deploy.tar.gz "https://github.com/$GITHUB_REPO/releases/latest/download/deploy.tar.gz" 2>/dev/null || true
+# SELALU unduh ulang dari releases/latest (non-prerelease). Jangan memakai
+# deploy.tar.gz lama: artefak basi pernah membuat server menjalankan build lama
+# tanpa error. Bila unduhan gagal, file lokal dipakai sebagai fallback terakhir.
+echo "   Downloading deploy.tar.gz from GitHub (latest release)..."
+if curl -fsSL --max-time 120 -o deploy.tar.gz.new \
+    "https://github.com/$GITHUB_REPO/releases/latest/download/deploy.tar.gz"; then
+    mv deploy.tar.gz.new deploy.tar.gz
+    echo "   ✅ Downloaded latest release ($(du -h deploy.tar.gz | cut -f1))"
+else
+    rm -f deploy.tar.gz.new
+    echo "   ⚠️  Download gagal — memakai deploy.tar.gz lokal bila ada"
 fi
 if [ -f deploy.tar.gz ] && [ -s deploy.tar.gz ]; then
     # CRITICAL: rm old binary before extraction (per AGENTS.md)

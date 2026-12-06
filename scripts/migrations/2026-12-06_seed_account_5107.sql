@@ -4,13 +4,20 @@
 -- Tanpa akun 5107, jurnal penyesuaian persediaan tidak bisa dibuat dan saldo
 -- 1103 Persediaan di buku besar akan terus berbeda dari nilai fisik.
 --
--- Idempoten: INSERT ... SELECT ... WHERE NOT EXISTS, aman diulang.
--- Hanya membuat akun untuk outlet yang BELUM punya 5107. Akun induk 5100
--- (Harga Pokok Penjualan) dicari per outlet; bila outlet belum punya 5100,
--- akun dibuat tanpa induk (parent_id NULL) agar seed bisa dilengkapi manual.
+-- Idempoten & aman diulang:
+--   1) pulihkan 5107 yang terlanjur soft-delete (agar unique key code+outlet
+--      tidak bentrok saat INSERT),
+--   2) buat 5107 untuk outlet yang belum punya.
+-- Akun induk 5100 dicari per outlet; bila tidak ada, parent_id NULL.
 --
 -- Vetted by AI - Manual Review Required by Senior Engineer/Manager
 
+-- 1) Pulihkan akun 5107 yang pernah dihapus (soft delete).
+UPDATE `psak_accounts`
+SET `deleted_at` = NULL, `is_active` = 1, `updated_at` = NOW()
+WHERE `code` = '5107' AND `deleted_at` IS NOT NULL;
+
+-- 2) Buat akun 5107 untuk setiap outlet yang belum memilikinya.
 INSERT INTO `psak_accounts`
   (`code`, `name`, `type`, `parent_id`, `level`, `is_header`, `is_contra`,
    `normal_balance`, `is_active`, `description`, `outlet_id`,
