@@ -183,12 +183,17 @@ if [ "$_run_migrations" = true ] && [ -d "$PROJ_DIR/scripts/migrations" ]; then
             echo "   ⏭️  $sql_name (already applied — skip)"
         else
             echo "   ⏳ Applying $sql_name ..."
-            if mysql -h "$_MIG_HOST" -P "$_MIG_PORT" -u "$_MIG_USER" -p"$_MIG_PASS" "$_MIG_DB" < "$sql_file" 2>/dev/null; then
+            # BUG-045: stderr JANGAN dibuang. Tanpa ini kegagalan migrasi hanya
+            # terlihat sebagai "FAILED" tanpa sebab dan sulit didiagnosis.
+            _mig_err=$(mysql -h "$_MIG_HOST" -P "$_MIG_PORT" -u "$_MIG_USER" -p"$_MIG_PASS" "$_MIG_DB" < "$sql_file" 2>&1)
+            if [ $? -eq 0 ]; then
                 echo "$sql_name" >> "$MIGRATION_TRACKER"
                 echo "   ✅ $sql_name applied"
                 _any=true
             else
-                echo "   ⚠️  $sql_name FAILED — lihat error di atas. Deploy dilanjutkan."
+                echo "   ⚠️  $sql_name FAILED — deploy dilanjutkan, perbaiki manual:"
+                echo "$_mig_err" | head -5 | sed 's/^/      /'
+                _any=true
             fi
         fi
     done

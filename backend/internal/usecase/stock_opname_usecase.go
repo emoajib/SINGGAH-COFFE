@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"fmt"
+	"log"
 	"math"
 	"strings"
 	"time"
@@ -15,10 +16,12 @@ import (
 )
 
 type StockOpnameUsecase struct {
-	db              *gorm.DB
-	opnameRepo      repository.StockOpnameRepository
-	ingredientRepo  repository.IngredientRepository
-	mutationRepo    repository.StockMutationRepository
+	db             *gorm.DB
+	opnameRepo     repository.StockOpnameRepository
+	ingredientRepo repository.IngredientRepository
+	mutationRepo   repository.StockMutationRepository
+	accountRepo    repository.AccountRepository
+	journalRepo    repository.JournalRepository
 }
 
 func NewStockOpnameUsecase(db *gorm.DB) *StockOpnameUsecase {
@@ -27,6 +30,8 @@ func NewStockOpnameUsecase(db *gorm.DB) *StockOpnameUsecase {
 		opnameRepo:     postgres.NewStockOpnameRepository(db),
 		ingredientRepo: postgres.NewIngredientRepository(db),
 		mutationRepo:   postgres.NewStockMutationRepository(db),
+		accountRepo:    postgres.NewAccountRepository(db),
+		journalRepo:    postgres.NewJournalRepository(db),
 	}
 }
 
@@ -130,7 +135,95 @@ func (uc *StockOpnameUsecase) Create(req request.CreateStockOpnameRequest, outle
 			return nil, err
 		}
 	}
+
+	// BUG-045: nilai selisih opname wajib masuk jurnal agar saldo 1103
+	// Persediaan bergerak bersama stok fisik. Dibuat DRAFT (bukan posted)
+	// supaya owner dapat memeriksa nilainya lebih dulu.
+	uc.recordShrinkageJournal(opname, userID)
 	return opname, nil
+}
+
+// recordShrinkageJournal membuat jurnal penyesuaian selisih opname:
+//
+//	selisih kurang (susut): DR 5107 Beban Susut Persediaan / CR 1103 Persediaan
+//	selisih lebih          : DR 1103 Persediaan / CR 5107 Beban Susut Persediaan
+//
+// Status draft + idempotency key "opname:<id>" sehingga aman bila opname
+// diproses ulang. Best-effort: kegagalan jurnal TIDAK membatalkan opname yang
+// stoknya sudah disesuaikan, tetapi dicatat di log dan akan terlihat di
+// rekonsiliasi nilai persediaan.
+func (uc *StockOpnameUsecase) recordShrinkageJournal(opname *entity.StockOpname, userID uint) {
+	if opname == nil {
+		return
+	}
+	var netValue float64
+	for _, it := range opname.Items {
+		if it.Difference == 0 {
+			continue
+		}
+		ing, err := uc.ingredientRepo.FindByID(it.IngredientID)
+		if err != nil {
+			log.Printf("WARNING: opname %d: bahan %d tidak ditemukan saat hitung nilai selisih: %v", opname.ID, it.IngredientID, err)
+			continue
+		}
+		netValue += it.Difference * ing.CostPerUnit
+	}
+	value := int64(math.Round(netValue))
+	if value == 0 {
+		return
+	}
+
+	invAcc, err := uc.accountRepo.FindByCode("1103", opname.OutletID)
+	if err != nil || invAcc == nil {
+		log.Printf("WARNING: opname %d: akun 1103 tidak ditemukan, jurnal susut dilewati: %v", opname.ID, err)
+		return
+	}
+	susutAcc, err := uc.accountRepo.FindByCode("5107", opname.OutletID)
+	if err != nil || susutAcc == nil {
+		log.Printf("WARNING: opname %d: akun 5107 tidak ditemukan, jurnal susut dilewati (jalankan migrasi seed 5107): %v", opname.ID, err)
+		return
+	}
+
+	entryNumber, err := uc.journalRepo.GetNextEntryNumber(opname.OutletID)
+	if err != nil {
+		log.Printf("WARNING: opname %d: gagal membuat nomor jurnal: %v", opname.ID, err)
+		return
+	}
+
+	abs := value
+	if abs < 0 {
+		abs = -abs
+	}
+	inv := entity.JournalEntryItem{AccountID: invAcc.ID, AccountCode: invAcc.Code, AccountName: invAcc.Name, OutletID: opname.OutletID}
+	susut := entity.JournalEntryItem{AccountID: susutAcc.ID, AccountCode: susutAcc.Code, AccountName: susutAcc.Name, OutletID: opname.OutletID}
+	if value < 0 {
+		// Susut: beban bertambah, persediaan berkurang.
+		susut.Debit = abs
+		susut.Description = "Selisih kurang persediaan (susut)"
+		inv.Credit = abs
+		inv.Description = "Penyesuaian persediaan dari stock opname"
+	} else {
+		inv.Debit = abs
+		inv.Description = "Selisih lebih persediaan"
+		susut.Credit = abs
+		susut.Description = "Koreksi beban susut persediaan"
+	}
+
+	sourceID := opname.ID
+	entry := &entity.JournalEntry{
+		EntryNumber:    entryNumber,
+		Date:           opname.PeriodTo,
+		Description:    fmt.Sprintf("Penyesuaian nilai selisih stock opname #%d", opname.ID),
+		SourceType:     "stock_opname",
+		SourceID:       &sourceID,
+		Status:         "draft",
+		OutletID:       opname.OutletID,
+		CreatedBy:      userID,
+		IdempotencyKey: fmt.Sprintf("opname:%d", opname.ID),
+	}
+	if _, err := uc.journalRepo.CreateIdempotent(entry, []entity.JournalEntryItem{inv, susut}); err != nil {
+		log.Printf("WARNING: opname %d: gagal membuat jurnal susut: %v", opname.ID, err)
+	}
 }
 
 func (uc *StockOpnameUsecase) Update(id uint, req request.CreateStockOpnameRequest) (*entity.StockOpname, error) {

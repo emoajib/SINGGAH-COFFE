@@ -127,6 +127,12 @@ func SetupRoutes(r *gin.Engine, h *Handlers, db *gorm.DB) {
 			protected.GET("/ingredients", h.Inventory.GetIngredients)
 			// Vetted by AI - Manual Review Required by Senior Engineer/Manager
 			protected.GET("/inventory/low-stock", h.Inventory.GetLowStockAlerts)
+			// Nilai persediaan (gudang & kedai) — harga terakhir yang diinput.
+			protected.GET("/inventory/valuation", middleware.RoleMiddleware("owner", "manager"), h.Inventory.GetValuation)
+			// Rekonsiliasi saldo 1103 vs nilai fisik (modul psak-reports).
+			protected.GET("/inventory/valuation/reconciliation", middleware.RoleMiddleware("owner", "manager"), h.Inventory.GetValuationReconciliation)
+			// Penyesuaian saldo 1103 — owner saja (dijaga juga di handler).
+			protected.POST("/inventory/valuation/adjust", middleware.RoleMiddleware("owner"), h.Inventory.AdjustValuation)
 			protected.POST("/ingredients", middleware.RoleMiddleware("owner", "manager"), h.Inventory.CreateIngredient)
 			protected.PUT("/ingredients/:id", middleware.RoleMiddleware("owner", "manager"), h.Inventory.UpdateIngredient)
 			protected.DELETE("/ingredients/:id", middleware.RoleMiddleware("owner", "manager"), h.Inventory.DeleteIngredient)

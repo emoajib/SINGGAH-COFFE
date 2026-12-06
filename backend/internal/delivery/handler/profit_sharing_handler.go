@@ -228,7 +228,8 @@ func (h *ProfitSharingHandler) Finalize(c *gin.Context) {
 		return
 	}
 
-	if err := h.usecase.Finalize(uint(id), ratio, outletID); err != nil {
+	actor := auditActorFrom(c)
+	if err := h.usecase.FinalizeWithActor(uint(id), ratio, actor, outletID); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -243,7 +244,8 @@ func (h *ProfitSharingHandler) MarkAsPaid(c *gin.Context) {
 	}
 	outletID := getOutletID(c)
 
-	if err := h.usecase.MarkAsPaid(uint(id), outletID); err != nil {
+	actor := auditActorFrom(c)
+	if err := h.usecase.MarkAsPaidWithActor(uint(id), actor, outletID); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -264,7 +266,8 @@ func (h *ProfitSharingHandler) Recalculate(c *gin.Context) {
 		return
 	}
 
-	if err := h.usecase.Recalculate(uint(id), ratio, outletID); err != nil {
+	actor := auditActorFrom(c)
+	if err := h.usecase.RecalculateWithActor(uint(id), ratio, actor, outletID); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
@@ -431,4 +434,14 @@ func (h *ProfitSharingHandler) RemovePerson(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "orang berhasil dihapus"})
+}
+
+// auditActorFrom mengambil pelaku dari context auth untuk audit log.
+func auditActorFrom(c *gin.Context) usecase.AuditActor {
+	uid, _ := getUserID(c)
+	name := ""
+	if v, ok := c.Get("user_name"); ok {
+		name, _ = v.(string)
+	}
+	return usecase.AuditActor{ID: uid, Name: name}
 }

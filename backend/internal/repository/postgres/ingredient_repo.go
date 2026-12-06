@@ -3,6 +3,7 @@ package postgres
 import (
 	"fmt"
 	"math"
+	"time"
 
 	"singgah-pos-backend/internal/domain/entity"
 	"singgah-pos-backend/internal/models"
@@ -147,7 +148,39 @@ func (r *ingredientRepository) UpdateStockAtomicByLocationGuarded(id uint, delta
 }
 
 func (r *ingredientRepository) UpdateCostPerUnit(id uint, cost float64) error {
-	return r.db.Model(&models.Ingredient{}).Where("id = ?", id).Update("cost_per_unit", cost).Error
+	// cost_updated_at menandai kapan harga terakhir diubah; dipakai UI nilai
+	// persediaan untuk menyatakan "harga terakhir" secara jujur.
+	return r.db.Model(&models.Ingredient{}).Where("id = ?", id).Updates(map[string]interface{}{
+		"cost_per_unit":   cost,
+		"cost_updated_at": time.Now(),
+	}).Error
+}
+
+// TouchCostUpdatedAt menandai harga bahan berubah saat update lewat form bahan.
+func (r *ingredientRepository) TouchCostUpdatedAt(id uint) error {
+	return r.db.Model(&models.Ingredient{}).Where("id = ?", id).
+		Update("cost_updated_at", time.Now()).Error
+}
+
+// FindValuation mengambil data mentah nilai persediaan dalam SATU query
+// (shared hosting: hindari N+1 / loop per bahan).
+// withCostUpdatedAt=false dipakai bila migrasi kolom belum terpasang.
+func (r *ingredientRepository) FindValuation(outletID uint, withCostUpdatedAt bool) ([]entity.IngredientValuation, error) {
+	cols := "id, name, unit, warehouse_stock, kedai_stock, cost_per_unit"
+	if withCostUpdatedAt {
+		cols += ", cost_updated_at"
+	}
+	var out []entity.IngredientValuation
+	err := r.db.Table("ingredients").
+		Select(cols).
+		Where("deleted_at IS NULL").
+		Where("outlet_id = ?", outletID).
+		Order("name ASC").
+		Scan(&out).Error
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *ingredientRepository) Delete(id uint) error {
@@ -189,6 +222,7 @@ func toDomainIngredient(m *models.Ingredient) *entity.Ingredient {
 		KedaiStock:       m.KedaiStock,
 		MinStock:         m.MinStock,
 		CostPerUnit:      m.CostPerUnit,
+		CostUpdatedAt:    m.CostUpdatedAt,
 		OutletID:         m.OutletID,
 	}
 }

@@ -54,7 +54,7 @@ export default function Sidebar({ activeTab, setActiveTab, sidebarOpen, setSideb
         { id: "products", label: "Bahan & Resep", icon: Coffee, module: "products", roles: ["owner", "manager"] },
         { id: "expenses", label: "Pengeluaran", icon: Wallet, module: "expenses", roles: ["owner", "manager"] },
         { id: "sales", label: "Penjualan", icon: CreditCard, module: "sales", roles: ["owner", "manager"] },
-        { id: "loyalty-feedback", label: "Loyalitas & Masukan", icon: HeartHandshake, module: "loyalty-feedback", roles: ["owner", "manager"] },
+        { id: "loyalty-feedback", label: "Loyalitas & Masukan", icon: HeartHandshake, module: "loyalty", roles: ["owner", "manager"] },
         { id: "reports", label: "Laporan", icon: BarChart3, module: "reports", roles: ["owner"] },
         { id: "cash-registers", label: "Kas", icon: Banknote, module: "cash-registers", roles: ["owner", "manager", "cashier"] },
         { id: "cash-book", label: "Buku Kas", icon: BookOpen, module: "cash-book", roles: ["owner", "manager", "cashier"] },
@@ -72,14 +72,15 @@ export default function Sidebar({ activeTab, setActiveTab, sidebarOpen, setSideb
         { id: "settings", label: "Pengaturan", icon: Settings, module: "settings", roles: ["owner", "manager", "cashier"] },
     ]
 
-    const managerCanAccessAccounting = settings?.manager_accounting_access === "true" || (settings as any)?.manager_accounting_access === true
-
     const filteredMenu = menuItems.filter(item => {
-        // PSAK Accounting items: strictly Owner, or Manager with Owner permission
+        // PSAK Accounting: owner selalu penuh; manajer mengikuti modul RBAC
+        // (psak-coa/psak-journal/psak-reports), dengan kill switch setting.
         if (item.id === "psak-coa" || item.id === "psak-journal" || item.id === "psak-reports") {
             if (role === "owner") return true
-            if (role === "manager" && managerCanAccessAccounting) return true
-            return false
+            if (role !== "manager") return false
+            const lvl = perms?.modules?.[item.id] ?? 0
+            const killedBySetting = settings?.manager_accounting_access === "false" || (settings as any)?.manager_accounting_access === false
+            return lvl >= 1 && !killedBySetting
         }
         const mod = (item as any).module || item.id
         if (perms && perms.modules && perms.modules[mod] !== undefined) {

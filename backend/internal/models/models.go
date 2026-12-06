@@ -54,9 +54,10 @@ type Ingredient struct {
 	CurrentStock     float64 `json:"current_stock"`
 	WarehouseStock   float64 `json:"warehouse_stock" gorm:"default:0"` // Stok penyimpanan gudang utama
 	KedaiStock       float64 `json:"kedai_stock" gorm:"default:0"`     // Stok operasional meja bar barista
-	MinStock         float64 `json:"min_stock"`
-	CostPerUnit      float64 `json:"cost_per_unit"`
-	OutletID         uint    `json:"outlet_id" gorm:"index"`
+	MinStock         float64    `json:"min_stock"`
+	CostPerUnit      float64    `json:"cost_per_unit"`
+	CostUpdatedAt    *time.Time `json:"cost_updated_at"`
+	OutletID         uint       `json:"outlet_id" gorm:"index"`
 }
 
 type ProductionTarget struct {
@@ -196,12 +197,21 @@ type Setting struct {
 // RolePermission stores per-role, per-module permission OVERRIDES.
 // Default levels live in code (permission.Defaults); this table only stores
 // deviations so a fresh deploy preserves current behaviour.
+//
+// BUG-041: tabel ini dibuat oleh
+// scripts/migrations/2026-12-05_create_role_permissions.sql yang TIDAK punya
+// kolom deleted_at. JANGAN embed BaseModel di sini — GORM akan menambahkan
+// `deleted_at IS NULL` ke setiap query dan memunculkan Error 1054.
+// Override yang dihapus harus hilang permanen (hard delete) karena unique key
+// (role, module) akan bentrok bila baris lama hanya di-soft-delete (Error 1062).
 type RolePermission struct {
-	BaseModel
-	Role      string `json:"role" gorm:"size:20;index"`
-	Module    string `json:"module" gorm:"size:64;index"`
-	Level     int    `json:"level" gorm:"default:0"` // 0=none 1=view 2=manage
-	UpdatedBy uint   `json:"updated_by" gorm:"default:0"`
+	ID        uint      `gorm:"primaryKey" json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Role      string    `json:"role" gorm:"size:20;index;uniqueIndex:uq_role_module"`
+	Module    string    `json:"module" gorm:"size:64;index;uniqueIndex:uq_role_module"`
+	Level     int       `json:"level" gorm:"default:0"` // 0=none 1=view 2=manage
+	UpdatedBy uint      `json:"updated_by" gorm:"default:0"`
 }
 
 type CashRegister struct {

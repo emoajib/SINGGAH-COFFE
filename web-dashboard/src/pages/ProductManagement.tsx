@@ -13,6 +13,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ProductCard } from '../components/products/ProductCard';
 import { IngredientFormModal } from '../components/products/IngredientFormModal';
 import { IngredientsTable } from '../components/products/IngredientsTable';
+import { StockValuationCards } from '../components/products/StockValuationCards';
+import { StockReconciliationPanel } from '../components/products/StockReconciliationPanel';
 import StockOpname from "./StockOpname";
 import { ProductFormModal } from '../components/products/ProductFormModal';
 
@@ -302,6 +304,8 @@ const ProductManagement: React.FC = () => {
                             <Plus className="mr-2 h-4 w-4" /> Tambah Bahan Baru
                         </Button>
                     </div>
+                    <StockValuationCards />
+                    <StockReconciliationPanel />
                     <IngredientsTable
                         ingredients={ingredients}
                         onEdit={(ing) => { setEditingIngredient(ing); setIsIngModalOpen(true); }}

@@ -87,6 +87,7 @@ export function IngredientsTable({ ingredients, onEdit, onDelete, onRestock, onT
                         <th className="px-6 py-4 text-center">Stok Saat Ini (Kedai & Gudang)</th>
                         <th className="px-6 py-4">Status</th>
                         <th className="px-6 py-4 text-right">Biaya Satuan</th>
+                        <th className="px-6 py-4 text-right">Nilai Stok</th>
                         <th className="px-6 py-4 text-center">Aksi Pengelolaan</th>
                     </tr>
                 </thead>
@@ -174,6 +175,14 @@ export function IngredientsTable({ ingredients, onEdit, onDelete, onRestock, onT
                                         <div className="text-[10px] text-gray-500 font-medium">
                                             Rp {formatNumber(costPerPurchaseUnit)}/{purchaseUnit}
                                         </div>
+                                    )}
+                                </td>
+                                <td className="px-6 py-4 text-right">
+                                    <div className="font-bold text-slate-800">
+                                        Rp {formatNumber(Math.round((ing.warehouse_stock + ing.kedai_stock) * ing.cost_per_unit))}
+                                    </div>
+                                    {ing.cost_per_unit <= 0 && (
+                                        <div className="text-[10px] font-semibold text-amber-600 uppercase">harga belum diisi</div>
                                     )}
                                 </td>
                                 <td className="px-6 py-4">

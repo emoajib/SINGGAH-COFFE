@@ -274,3 +274,54 @@ Setelah deploy `2f358e8` (query konsisten) + data repair di atas, Total Penjuala
 16. **Jangan jalankan `backfill-linux` di server produksi tanpa `GOMAXPROCS=1 GOMEMLIMIT=200MiB`**, dan jangan biarkan proses itu hidup lama: dua proses `backfill-linux` yang nyangkut >1 hari menghabiskan kuota thread LVE sehingga muncul `fork: Resource temporarily unavailable` dan deploy/upload gagal. Cek `ps -ef | grep backfill` lalu `kill -9` bila perlu.
 17. **Jangan `gofmt -w .` di seluruh repo**: mayoritas file lama belum gofmt-clean sehingga menghasilkan diff 59 file tanpa perubahan logika. Format hanya file yang diubah.
 18. **Kolom denormalisasi nama** (`attendances.barista_name`, `schedules.barista_name`) tidak boleh jadi satu-satunya kunci pencocokan: selalu sediakan fallback join ke tabel sumber (`baristas`) dan isi kolom itu saat menulis.
+
+---
+
+## 2026-12-06 — RBAC: hotfix Error 1054 + matriks Hak Akses per Modul (BUG-041/042/043)
+
+### Masalah
+1. Owner tidak pernah bisa menyimpan Hak Akses: `Error 1054 (42S22): Unknown column 'role_permissions.deleted_at'`.
+2. Setelah itu diperbaiki pun, tabel Hak Akses di UI tidak akan berlaku penuh karena pemetaan path→modul salah untuk Bagi Hasil, Shift Config, dan PSAK, serta beberapa lapis masih hardcode role.
+
+### Akar masalah
+- `models.RolePermission` meng-embed `BaseModel` (`DeletedAt gorm.DeletedAt`), sedangkan `scripts/migrations/2026-12-05_create_role_permissions.sql` membuat tabel tanpa `deleted_at`. GORM menambahkan `deleted_at IS NULL` ke setiap query.
+- `RolePermission` tidak terdaftar di `AutoMigrate`, dan AutoMigrate default OFF di produksi.
+- Soft delete + `UNIQUE KEY uq_role_module` = duplicate key 1062 saat override di-reset lalu dibuat lagi.
+- `PermissionUsecase.load()` menelan error; `SaveChanges` menulis per baris tanpa transaksi.
+- `resolveModule` hanya berbasis prefix, tidak bisa membedakan GET vs POST pada prefix yang sama.
+
+### Perbaikan
+- `RolePermission` tidak lagi memakai `BaseModel` → hard delete, cocok dengan DDL produksi apa adanya (tanpa migrasi baru).
+- `load()` mencatat WARNING; `SaveChangesWithActor` memvalidasi semua input lalu menulis dalam satu transaksi + audit `ubah_hak_akses`.
+- Default modul disamakan dengan tabel yang disetujui owner: `profit-sharing`, `profit-sharing-process`, `reports`, `bep`, `psak-coa`, `psak-journal`, `psak-reports` = **Kelola** untuk manajer.
+- `routeModuleRule` mendukung `readsOnly`/`writesOnly`: GET `/api/profit-sharing` = lihat, mutasi = proses; shift-configs = Jadwal & Shift; PSAK dipecah per sub-prefix.
+- `AccountingAccessMiddleware`: RBAC modul jadi penentu, setting `manager_accounting_access` menjadi kill switch (`false` mematikan).
+- Frontend: tab Laporan/BEP/PSAK mengikuti level modul, menu Loyalitas memakai key `loyalty`, Bagi Hasil memakai `profit-sharing-process` untuk hak proses, dan UI Hak Akses menampilkan badge "diubah ↺" + tombol reset ke default.
+- Audit finalize/mark-paid/recalculate bagi hasil (sebelumnya tidak ada jejak pelaku).
+
+### Guardrail baru
+19. **Model untuk tabel hasil migrasi SQL wajib bebas `gorm.DeletedAt`** bila DDL tidak punya kolom `deleted_at`. Kalau tetap ingin soft delete, kolomnya wajib ada di file migrasi idempoten.
+20. **Override hak akses = hard delete.** Jangan soft-delete baris `role_permissions`: unique key `(role, module)` akan menolak INSERT berikutnya.
+21. **Pemetaan path→modul harus membedakan baca vs tulis** untuk prefix yang sama, dan setiap modul di UI wajib punya aturan pemetaan yang diuji (lihat `TestBUG042_ResolveModuleMapping`).
+22. **Jangan hardcode role di UI untuk hak yang bisa diatur owner** — pakai `usePermissions()` + level modul; hardcode hanya untuk modul terkunci.
+
+---
+
+## 2026-12-06 (lanjutan) — Nilai Persediaan & Rekonsiliasi 1103 (BUG-044/045)
+
+### Masalah
+1. Owner tidak bisa melihat nilai persediaan (gudang vs kedai) sama sekali.
+2. Stock opname hanya menyesuaikan stok fisik tanpa jurnal, sehingga saldo 1103 Persediaan terus berbeda dari nilai fisik dan tidak ada alat untuk mendeteksinya.
+
+### Perbaikan
+- `GET /api/inventory/valuation`: nilai per bahan = `stok × cost_per_unit`, dipisah gudang/kedai + total, menandai bahan tanpa harga dan stok minus. Satu query agregat (tanpa N+1), dengan fallback bila kolom `cost_updated_at` belum ada.
+- Migrasi idempoten `ingredients.cost_updated_at` + pengisian timestamp saat harga berubah (`UpdateCostPerUnit`, `TouchCostUpdatedAt`).
+- Audit `update_harga` saat harga bahan berubah (pelaku dari context auth).
+- Stock opname kini membuat jurnal **draft** selisih: DR 5107 Beban Susut Persediaan / CR 1103 (atau kebalikannya bila selisih lebih), idempoten `opname:<id>`. Akun 5107 ditambahkan ke seed CoA + migrasi untuk outlet lama.
+- `GET /api/inventory/valuation/reconciliation`: bandingkan saldo posted 1103 vs nilai fisik, toleransi `max(Rp 1.000, 0,5%)`.
+- `POST /api/inventory/valuation/adjust`: **owner saja**, wajib alasan ≥ 5 karakter, membuat jurnal posted 1103/5107, idempoten per outlet+tanggal+nominal, tercatat di audit `sesuaikan_persediaan`.
+- UI: kartu nilai stok + panel rekonsiliasi di tab Bahan (tombol penyesuaian hanya muncul untuk owner).
+
+### Catatan operasional
+- Migrasi `2026-12-06_seed_account_5107.sql` WAJIB dijalankan sebelum opname berikutnya, kalau tidak jurnal susut dilewati (tercatat WARNING di log).
+- Nilai persediaan memakai harga terakhir input, bukan moving average. Selisih terhadap 1103 karena pembelian/opname historis harus diselesaikan lewat tombol penyesuaian owner.

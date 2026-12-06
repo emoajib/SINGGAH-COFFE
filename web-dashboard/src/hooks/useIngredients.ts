@@ -11,6 +11,34 @@ export function useIngredients() {
   })
 }
 
+export function useStockValuation() {
+  return useQuery({
+    queryKey: ['stock-valuation'],
+    queryFn: () => InventoryService.getValuation(),
+    staleTime: 30 * 1000,
+  })
+}
+
+export function useValuationReconciliation() {
+  return useQuery({
+    queryKey: ['stock-valuation-reconciliation'],
+    queryFn: () => InventoryService.getValuationReconciliation(),
+    staleTime: 60 * 1000,
+  })
+}
+
+export function useAdjustValuation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (reason: string) => InventoryService.adjustValuation(reason),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['stock-valuation'] })
+      qc.invalidateQueries({ queryKey: ['stock-valuation-reconciliation'] })
+      qc.invalidateQueries({ queryKey: ['psak-journals'] })
+    },
+  })
+}
+
 export function useCreateIngredient() {
   const qc = useQueryClient()
   return useMutation({
@@ -18,6 +46,7 @@ export function useCreateIngredient() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['ingredients'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
+      qc.invalidateQueries({ queryKey: ['stock-valuation'] })
     },
   })
 }
@@ -31,6 +60,7 @@ export function useUpdateIngredient(id: number) {
       qc.invalidateQueries({ queryKey: ['products'] })
       qc.invalidateQueries({ queryKey: ['bep'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
+      qc.invalidateQueries({ queryKey: ['stock-valuation'] })
     },
   })
 }
@@ -44,6 +74,7 @@ export function useDeleteIngredient() {
       qc.invalidateQueries({ queryKey: ['products'] })
       qc.invalidateQueries({ queryKey: ['bep'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
+      qc.invalidateQueries({ queryKey: ['stock-valuation'] })
     },
   })
 }
@@ -66,6 +97,7 @@ export function useCreateStockMutation() {
       qc.invalidateQueries({ queryKey: ['stock-mutations'] })
       qc.invalidateQueries({ queryKey: ['products'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
+      qc.invalidateQueries({ queryKey: ['stock-valuation'] })
       qc.invalidateQueries({ queryKey: ['bep'] })
     },
   })

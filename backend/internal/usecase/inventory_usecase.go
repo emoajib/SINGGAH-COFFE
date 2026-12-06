@@ -5,6 +5,7 @@ import (
 	"log"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"singgah-pos-backend/internal/domain/entity"
@@ -16,22 +17,30 @@ import (
 )
 
 type InventoryUsecase struct {
-	db             *gorm.DB
-	ingredientRepo repository.IngredientRepository
-	productRepo    repository.ProductRepository
-	mutationRepo   repository.StockMutationRepository
-	expenseRepo    repository.ExpenseRepository
-	settingRepo    repository.SettingRepository
+	db              *gorm.DB
+	costColOnce     sync.Once
+	hasCostCol      bool
+	ingredientRepo  repository.IngredientRepository
+	productRepo     repository.ProductRepository
+	mutationRepo    repository.StockMutationRepository
+	expenseRepo     repository.ExpenseRepository
+	settingRepo     repository.SettingRepository
+	accountRepo     repository.AccountRepository
+	journalRepo     repository.JournalRepository
+	journalItemRepo repository.JournalItemRepository
 }
 
 func NewInventoryUsecase(db *gorm.DB) *InventoryUsecase {
 	return &InventoryUsecase{
-		db:             db,
-		ingredientRepo: postgres.NewIngredientRepository(db),
-		productRepo:    postgres.NewProductRepository(db),
-		mutationRepo:   postgres.NewStockMutationRepository(db),
-		expenseRepo:    postgres.NewExpenseRepository(db),
-		settingRepo:    postgres.NewSettingRepository(db),
+		db:              db,
+		ingredientRepo:  postgres.NewIngredientRepository(db),
+		productRepo:     postgres.NewProductRepository(db),
+		mutationRepo:    postgres.NewStockMutationRepository(db),
+		expenseRepo:     postgres.NewExpenseRepository(db),
+		settingRepo:     postgres.NewSettingRepository(db),
+		accountRepo:     postgres.NewAccountRepository(db),
+		journalRepo:     postgres.NewJournalRepository(db),
+		journalItemRepo: postgres.NewJournalItemRepository(db),
 	}
 }
 
@@ -322,6 +331,13 @@ func (uc *InventoryUsecase) TransferStock(ingredientID uint, quantity float64, f
 
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 func (uc *InventoryUsecase) UpdateIngredient(id uint, name, category, unit, purchaseUnit string, purchaseUnitSize, costPerUnit, minStock float64, outletID ...uint) error {
+	return uc.UpdateIngredientWithActor(AuditActor{}, id, name, category, unit, purchaseUnit, purchaseUnitSize, costPerUnit, minStock, outletID...)
+}
+
+// UpdateIngredientWithActor memperbarui bahan dan mencatat perubahan harga ke
+// audit_logs (S10). Perubahan harga berpengaruh ke HPP produk dan nilai
+// persediaan, sehingga WAJIB dapat ditelusuri siapa & kapan.
+func (uc *InventoryUsecase) UpdateIngredientWithActor(actor AuditActor, id uint, name, category, unit, purchaseUnit string, purchaseUnitSize, costPerUnit, minStock float64, outletID ...uint) error {
 	ingredient, err := uc.ingredientRepo.FindByID(id)
 	if err != nil {
 		return domainErrors.NewNotFoundError("ingredient")
@@ -332,6 +348,7 @@ func (uc *InventoryUsecase) UpdateIngredient(id uint, name, category, unit, purc
 	}
 
 	oldCost := ingredient.CostPerUnit
+	oldName := ingredient.Name
 	ingredient.Name = name
 	ingredient.Category = category
 	ingredient.Unit = unit
@@ -340,20 +357,99 @@ func (uc *InventoryUsecase) UpdateIngredient(id uint, name, category, unit, purc
 	ingredient.CostPerUnit = costPerUnit
 	ingredient.MinStock = minStock
 
-	return uc.db.Transaction(func(tx *gorm.DB) error {
+	if err := uc.db.Transaction(func(tx *gorm.DB) error {
 		ingRepo := postgres.NewIngredientRepository(tx)
 		if err := ingRepo.Update(ingredient); err != nil {
 			return err
 		}
 
 		if oldCost != costPerUnit {
+			if err := ingRepo.TouchCostUpdatedAt(id); err != nil {
+				return err
+			}
 			productRepo := postgres.NewProductRepository(tx)
 			if err := productRepo.RecalculateCosts(id); err != nil {
 				return err
 			}
 		}
 		return nil
+	}); err != nil {
+		return err
+	}
+
+	// Audit best-effort: kegagalan audit tidak membatalkan perubahan harga.
+	if oldCost != costPerUnit {
+		writeIngredientCostAudit(uc.db, actor, ingredient.OutletID, id, oldName, oldCost, costPerUnit)
+	}
+	return nil
+}
+
+// writeIngredientCostAudit menulis jejak perubahan harga bahan.
+func writeIngredientCostAudit(db *gorm.DB, actor AuditActor, outletID, ingredientID uint, name string, oldCost, newCost float64) {
+	if actor.ID == 0 && actor.Name == "" {
+		return
+	}
+	w := NewAuditWriter(db)
+	if err := w.Write(outletID, actor.ID, actor.Name, "update_harga", "ingredient", ingredientID,
+		map[string]interface{}{"name": name, "cost_per_unit": oldCost},
+		map[string]interface{}{"name": name, "cost_per_unit": newCost},
+		"", "applied"); err != nil {
+		log.Printf("WARNING: gagal menulis audit update_harga bahan %d: %v", ingredientID, err)
+	}
+}
+
+// GetValuation menghitung nilai persediaan (gudang + kedai) dalam satu query.
+// Nilai = stok x harga per satuan TERAKHIR yang diinput, bukan moving average.
+// Bila kolom cost_updated_at belum ada (migrasi gagal), endpoint tetap jalan
+// tanpa tanggal harga (mitigasi L6).
+func (uc *InventoryUsecase) GetValuation(outletID uint) (*entity.StockValuation, error) {
+	uc.costColOnce.Do(func() {
+		var count int64
+		if err := uc.db.Raw(`SELECT COUNT(*) FROM information_schema.COLUMNS
+			WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ingredients'
+			  AND COLUMN_NAME = 'cost_updated_at'`).Scan(&count).Error; err != nil {
+			log.Printf("WARNING: gagal cek kolom ingredients.cost_updated_at: %v", err)
+			uc.hasCostCol = false
+			return
+		}
+		uc.hasCostCol = count > 0
 	})
+
+	items, err := uc.ingredientRepo.FindValuation(outletID, uc.hasCostCol)
+	if err != nil {
+		return nil, err
+	}
+	return SummarizeValuation(items, time.Now()), nil
+}
+
+// SummarizeValuation menghitung nilai per bahan dan totalnya. Fungsi murni agar
+// mudah diuji tanpa database.
+func SummarizeValuation(items []entity.IngredientValuation, now time.Time) *entity.StockValuation {
+	out := &entity.StockValuation{
+		AsOf:       now.Format(time.RFC3339),
+		PriceBasis: "last_input_cost",
+		Currency:   "IDR",
+		Items:      make([]entity.IngredientValuation, 0, len(items)),
+	}
+	for i := range items {
+		it := items[i]
+		it.WarehouseValue = it.WarehouseStock * it.CostPerUnit
+		it.KedaiValue = it.KedaiStock * it.CostPerUnit
+		it.TotalValue = it.WarehouseValue + it.KedaiValue
+		it.MissingCost = it.CostPerUnit <= 0
+		it.NegativeStock = it.WarehouseStock < 0 || it.KedaiStock < 0
+		if it.MissingCost {
+			out.MissingCostCount++
+		}
+		if it.NegativeStock {
+			out.NegativeStockCount++
+		}
+		out.WarehouseValue += it.WarehouseValue
+		out.KedaiValue += it.KedaiValue
+		out.TotalValue += it.TotalValue
+		out.Items = append(out.Items, it)
+	}
+	return out
 }
 
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager

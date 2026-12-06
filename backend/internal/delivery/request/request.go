@@ -87,7 +87,7 @@ type CreateIngredientRequest struct {
 	PurchaseUnitSize float64 `json:"purchase_unit_size" binding:"gte=0"`
 	CurrentStock     float64 `json:"current_stock" binding:"gte=0"`
 	WarehouseStock   float64 `json:"warehouse_stock" binding:"gte=0"` // Stok awal di gudang
-	KedaiStock       float64 `json:"kedai_stock" binding:"gte=0"`    // Stok awal di kedai
+	KedaiStock       float64 `json:"kedai_stock" binding:"gte=0"`     // Stok awal di kedai
 	MinStock         float64 `json:"min_stock" binding:"gte=0"`
 	CostPerUnit      float64 `json:"cost_per_unit" binding:"required,gt=0"`
 }
@@ -100,6 +100,15 @@ type UpdateIngredientRequest struct {
 	PurchaseUnitSize float64 `json:"purchase_unit_size" binding:"gte=0"`
 	MinStock         float64 `json:"min_stock" binding:"gte=0"`
 	CostPerUnit      float64 `json:"cost_per_unit" binding:"required,gt=0"`
+}
+
+// AdjustValuationRequest adalah permintaan penyesuaian saldo 1103 Persediaan
+// agar sama dengan nilai fisik (BUG-045). TargetValue opsional: bila kosong,
+// dipakai nilai fisik hasil valuation.
+type AdjustValuationRequest struct {
+	TargetValue    *float64 `json:"target_value"`
+	Reason         string   `json:"reason"`
+	IdempotencyKey string   `json:"idempotency_key"`
 }
 
 type StockMutationRequest struct {
@@ -293,4 +302,3 @@ type PublicCreateOrderRequest struct {
 	Notes         string                   `json:"notes" binding:"omitempty,max=255"`
 	Items         []PublicOrderItemRequest `json:"items" binding:"required,min=1,max=20,dive"`
 }
-

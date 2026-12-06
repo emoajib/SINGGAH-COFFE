@@ -34,6 +34,23 @@ export default function AccessSettings() {
     setDirty(true)
   }
 
+  // BUG-042: tampilkan modul yang level-nya sudah menyimpang dari default,
+  // supaya owner tahu mana yang override dan bisa mengembalikannya.
+  const isOverridden = (m: PermissionModule) =>
+    ['manager', 'cashier'].some(role => (m.effective[role] ?? 0) !== (m.defaults[role] ?? 0))
+
+  const resetToDefault = (m: PermissionModule) => {
+    setDraft(prev => ({
+      ...prev,
+      [m.key]: {
+        ...prev[m.key],
+        manager: m.defaults['manager'] ?? 0,
+        cashier: m.defaults['cashier'] ?? 0,
+      },
+    }))
+    setDirty(true)
+  }
+
   const handleSave = async () => {
     if (!modules) return
     const changes: { role: string; module: string; level: number }[] = []
@@ -69,6 +86,7 @@ export default function AccessSettings() {
       <CardHeader>
         <CardTitle className="text-base">Hak Akses per Modul</CardTitle>
         <p className="text-xs text-gray-500 mt-1">Atur modul mana yang bisa dilihat/dikelola oleh Manajer dan Kasir. Pemilik selalu penuh. Modul 🔒 terkunci.</p>
+        <p className="text-xs text-amber-700 mt-1">PSAK: "Kelola" untuk Manajer juga tunduk pada kill switch <strong>Akses Akuntansi Manajer</strong> di tab Staff. Bagi hasil: "Proses Bagi Hasil" mengatur hak Finalize/Mark as Paid.</p>
       </CardHeader>
       <CardContent>
         {groups.map(g => (
@@ -88,6 +106,16 @@ export default function AccessSettings() {
                     <tr key={m.key} className="border-b border-slate-100">
                       <td className="py-2 font-medium text-slate-800">
                         {m.label} {m.locked && <Lock className="inline h-3.5 w-3.5 text-gray-400 ml-1" />}
+                        {!m.locked && isOverridden(m) && (
+                          <button
+                            type="button"
+                            onClick={() => resetToDefault(m)}
+                            className="ml-2 text-[10px] font-bold uppercase tracking-wide text-amber-700 bg-amber-50 border border-amber-300 rounded px-1.5 py-0.5 hover:bg-amber-100"
+                            title="Kembalikan modul ini ke pengaturan default"
+                          >
+                            diubah ↺
+                          </button>
+                        )}
                       </td>
                       {['manager', 'cashier'].map(role => (
                         <td key={role} className="py-2 text-center">

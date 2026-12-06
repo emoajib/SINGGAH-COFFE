@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useSelector, useDispatch } from "react-redux"
 import { RootState } from "./store"
 import { setCashFloatPending } from "./store/authSlice"
+import { usePermissions } from "./hooks/usePermissions"
 import Sidebar from "./components/layout/Sidebar"
 import Header from "./components/layout/Header"
 import DashboardHome from "./pages/DashboardHome"
@@ -51,6 +52,7 @@ function AppContent() {
     const isManager = userRole === "manager"
     const isOwner = userRole === "owner"
     const cashFloatPending = auth?.cashFloatPending !== false && !(auth?.openCashRegister)
+    const { data: perms } = usePermissions()
 
     // Public QR scan route for customer self-order & tracking (no login needed)
     if (location.pathname === "/order" || location.pathname.startsWith("/order/")) {
@@ -71,11 +73,29 @@ function AppContent() {
         )
     }
 
-    // Tab eksklusif owner saja
-    const ownerOnlyTabs = ["reports", "bep", "integration", "backup", "psak-coa", "psak-journal", "psak-reports", "outlets"]
+    // BUG-042: tab yang dulu hardcode owner-only kini mengikuti matriks RBAC
+    // (owner selalu penuh). Modul terkunci tetap tertutup karena level-nya 0.
+    const tabModules: Record<string, string> = {
+        reports: "reports",
+        bep: "bep",
+        "psak-coa": "psak-coa",
+        "psak-journal": "psak-journal",
+        "psak-reports": "psak-reports",
+        integration: "integration",
+        backup: "backup",
+        outlets: "outlets",
+    }
     // Tab yang boleh diakses manager & owner (bukan cashier)
-    // profit-sharing: manajer hanya boleh melihat (read-only), mutasi tetap owner.
+    // Bagi hasil: manajer mengikuti modul "profit-sharing-process" di RBAC.
     const managerOnlyTabs: string[] = ["loyalty-feedback", "jadwal-shift", "stok-opname", "profit-sharing"]
+
+    const canAccessTab = (tab: string): boolean => {
+        if (isOwner) return true
+        const mod = tabModules[tab]
+        if (!mod) return true
+        const lvl = perms?.modules?.[mod] ?? 0
+        return lvl >= 1
+    }
 
     if (!isAuthenticated) {
         return <Login />
@@ -124,7 +144,7 @@ function AppContent() {
                     onNavigate={(tab) => setActiveTab(tab)}
                 />
                 <main className="p-4 md:p-6 flex-1 overflow-y-auto">
-                    {ownerOnlyTabs.includes(activeTab) && !isOwner ? (
+                    {!canAccessTab(activeTab) ? (
                         <div className="p-8 text-center text-gray-500">Akses ditolak: halaman ini hanya untuk pemilik.</div>
                     ) : managerOnlyTabs.includes(activeTab) && !isOwner && !isManager ? (
                         <div className="p-8 text-center text-gray-500">Akses ditolak: halaman ini hanya untuk manajer dan pemilik.</div>

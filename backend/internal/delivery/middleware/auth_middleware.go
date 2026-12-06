@@ -132,8 +132,8 @@ func RoleMiddleware(allowedRoles ...string) gin.HandlerFunc {
 		}
 
 		// Permission-aware: for mapped modules the effective level is authoritative.
-		module, mapped := resolveModule(c.Request.URL.Path)
 		isWrite := c.Request.Method != "GET" && c.Request.Method != "HEAD" && c.Request.Method != "OPTIONS"
+		module, mapped := resolveModule(c.Request.URL.Path, isWrite)
 		if mapped && module == "settings" && isWrite {
 			// Menulis pengaturan tetap modul terkunci (owner saja).
 			module = "settings-admin"
@@ -213,14 +213,46 @@ func AccountingAccessMiddleware(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// 3. Manager: Hanya jika diizinkan oleh Owner via setting
+		// 3. Manager: RBAC modul menjadi penentu, dengan kill switch owner.
 		if role == "manager" {
 			outletID, _ := c.Get("outlet_id")
 			var setting models.Setting
 			err := db.Where("`key` = ? AND (outlet_id = ? OR outlet_id = 0)", "manager_accounting_access", outletID).
 				Order("outlet_id DESC").First(&setting).Error
 
-			if err == nil && strings.ToLower(strings.TrimSpace(setting.Value)) == "true" {
+			// Kill switch: owner bisa mematikan akses akuntansi manajer walau
+			// level modul psak-* = Kelola.
+			if err == nil && strings.EqualFold(strings.TrimSpace(setting.Value), "false") {
+				c.JSON(http.StatusForbidden, gin.H{
+					"error": "Akses ditolak: akses akuntansi manajer dimatikan oleh Owner",
+				})
+				c.Abort()
+				return
+			}
+
+			// RBAC modul adalah sumber kebenaran (GET = View, mutasi = Manage).
+			// Ini juga menutup celah route PSAK yang tidak memakai RoleMiddleware.
+			if permUC != nil {
+				isWrite := c.Request.Method != "GET" && c.Request.Method != "HEAD" && c.Request.Method != "OPTIONS"
+				if module, mapped := resolveModule(c.Request.URL.Path, isWrite); mapped {
+					reqLevel := 1
+					if isWrite {
+						reqLevel = 2
+					}
+					if permUC.Effective("manager", module) >= reqLevel {
+						c.Next()
+						return
+					}
+					c.JSON(http.StatusForbidden, gin.H{
+						"error": "Akses ditolak: izin modul akuntansi manajer tidak mencukupi",
+					})
+					c.Abort()
+					return
+				}
+			}
+
+			// Fallback kompatibilitas: tanpa matriks RBAC, butuh izin eksplisit.
+			if err == nil && strings.EqualFold(strings.TrimSpace(setting.Value), "true") {
 				c.Next()
 				return
 			}

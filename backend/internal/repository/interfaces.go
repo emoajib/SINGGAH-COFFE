@@ -50,6 +50,8 @@ type IngredientRepository interface {
 	UpdateStockAtomicByLocation(id uint, delta float64, operator string, location string) error
 	UpdateStockAtomicByLocationGuarded(id uint, delta float64, operator string, location string) error
 	UpdateCostPerUnit(id uint, cost float64) error
+	TouchCostUpdatedAt(id uint) error
+	FindValuation(outletID uint, withCostUpdatedAt bool) ([]entity.IngredientValuation, error)
 	Delete(id uint) error
 	CountLowStock(outletID ...uint) (int64, error)
 	FindLowStock(limit int, outletID ...uint) ([]entity.Ingredient, error)

@@ -39,7 +39,9 @@ func (h *PermissionHandler) Save(c *gin.Context) {
 	}
 	actorID, _ := c.Get("user_id")
 	uid, _ := actorID.(uint)
-	if err := h.uc.SaveChanges(req.Changes, uid); err != nil {
+	actorName, _ := c.Get("user_name")
+	name, _ := actorName.(string)
+	if err := h.uc.SaveChangesWithActor(req.Changes, uid, name); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}

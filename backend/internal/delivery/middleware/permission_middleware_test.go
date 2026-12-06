@@ -67,13 +67,51 @@ func TestBUG037_UnmappedRoutesKeepLegacyAccess(t *testing.T) {
 	assert.Equal(t, http.StatusOK, do(r2, http.MethodGet, "/api/permissions/me"))
 }
 
-// Default matrix harus sama dengan perilaku lama.
-func TestPermissionDefaultsMatchLegacy(t *testing.T) {
+// Default matrix sesuai tabel Hak Akses yang disetujui owner (2026-12-06):
+// Manajer: Laporan & BEP = Kelola, tetapi modul terkunci tetap owner-only.
+func TestPermissionDefaultsMatchApprovedMatrix(t *testing.T) {
 	r, _ := setupPermRouter(t, "manager")
-	assert.Equal(t, http.StatusForbidden, do(r, http.MethodGet, "/api/reports/sales-summary"))
+	assert.Equal(t, http.StatusOK, do(r, http.MethodGet, "/api/reports/sales-summary"))
 	assert.Equal(t, http.StatusForbidden, do(r, http.MethodGet, "/api/users"))
 	assert.Equal(t, http.StatusForbidden, do(r, http.MethodPost, "/api/settings"))
 	assert.Equal(t, http.StatusOK, do(r, http.MethodPut, "/api/production-targets"))
+}
+
+// BUG-042: pemetaan path → modul harus benar, kalau tidak nilai di UI bohong.
+func TestBUG042_ResolveModuleMapping(t *testing.T) {
+	cases := []struct {
+		path     string
+		isWrite  bool
+		module   string
+		mappedOK bool
+	}{
+		{"/api/profit-sharing", false, "profit-sharing", true},
+		{"/api/profit-sharing", true, "profit-sharing-process", true},
+		{"/api/profit-sharing/57/finalize", true, "profit-sharing-process", true},
+		{"/api/profit-sharing/57/mark-paid", true, "profit-sharing-process", true},
+		{"/api/profit-sharing/shift-configs", false, "jadwal-shift", true},
+		{"/api/profit-sharing/shift-configs", true, "jadwal-shift", true},
+		{"/api/psak/accounts", false, "psak-coa", true},
+		{"/api/psak/accounts", true, "psak-coa", true},
+		{"/api/psak/journals", true, "psak-journal", true},
+		{"/api/psak/journals/9/post", true, "psak-journal", true},
+		{"/api/psak/reports/trial-balance", false, "psak-reports", true},
+		{"/api/schedule-requests", true, "jadwal-shift", true},
+		{"/api/inventory/opname", true, "stok-opname", true},
+		{"/api/inventory/valuation", false, "psak-reports", true},
+		{"/api/inventory/valuation/reconciliation", false, "psak-reports", true},
+		{"/api/inventory/valuation/adjust", true, "psak-reports", true},
+		{"/api/attendances", true, "absensi", true},
+		{"/api/reports/bep", false, "bep", true},
+		{"/api/permissions/me", false, "", false},
+	}
+	for _, tc := range cases {
+		module, ok := resolveModule(tc.path, tc.isWrite)
+		assert.Equal(t, tc.mappedOK, ok, "mapped %s write=%v", tc.path, tc.isWrite)
+		if tc.mappedOK {
+			assert.Equal(t, tc.module, module, "module %s write=%v", tc.path, tc.isWrite)
+		}
+	}
 }
 
 // Owner bisa memberi manajer akses modul yang sebelumnya owner-only.

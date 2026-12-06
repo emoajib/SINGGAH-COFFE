@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"singgah-pos-backend/internal/delivery/request"
@@ -28,6 +29,54 @@ func (h *InventoryHandler) GetIngredients(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, ingredients)
+}
+
+// GetValuation handles GET /api/inventory/valuation — nilai persediaan per
+// lokasi (gudang & kedai) memakai harga terakhir yang diinput.
+func (h *InventoryHandler) GetValuation(c *gin.Context) {
+	result, err := h.inventoryUsecase.GetValuation(getOutletID(c))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Gagal menghitung nilai persediaan"})
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+// GetValuationReconciliation handles GET /api/inventory/valuation/reconciliation.
+func (h *InventoryHandler) GetValuationReconciliation(c *gin.Context) {
+	result, err := h.inventoryUsecase.GetValuationReconciliation(getOutletID(c))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+// AdjustValuation handles POST /api/inventory/valuation/adjust — KHUSUS OWNER.
+// Penyesuaian mengubah saldo buku besar, jadi tidak boleh dilakukan manajer
+// walau modul psak-reports-nya "Kelola".
+func (h *InventoryHandler) AdjustValuation(c *gin.Context) {
+	role := strings.ToLower(strings.TrimSpace(c.GetString("user_role")))
+	if role != "owner" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Penyesuaian nilai persediaan hanya dapat dilakukan Pemilik"})
+		return
+	}
+	var req request.AdjustValuationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Format permintaan tidak valid"})
+		return
+	}
+	result, err := h.inventoryUsecase.AdjustValuation(auditActorFrom(c), usecase.AdjustmentInput{
+		OutletID:       getOutletID(c),
+		TargetValue:    req.TargetValue,
+		Reason:         req.Reason,
+		IdempotencyKey: req.IdempotencyKey,
+	})
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, result)
 }
 
 func (h *InventoryHandler) GetLowStockAlerts(c *gin.Context) {
@@ -97,7 +146,7 @@ func (h *InventoryHandler) UpdateIngredient(c *gin.Context) {
 		return
 	}
 
-	if err := h.inventoryUsecase.UpdateIngredient(uint(id), req.Name, req.Category, req.Unit, req.PurchaseUnit, req.PurchaseUnitSize, req.CostPerUnit, req.MinStock, getOutletID(c)); err != nil {
+	if err := h.inventoryUsecase.UpdateIngredientWithActor(auditActorFrom(c), uint(id), req.Name, req.Category, req.Unit, req.PurchaseUnit, req.PurchaseUnitSize, req.CostPerUnit, req.MinStock, getOutletID(c)); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update ingredient"})
 		return
 	}

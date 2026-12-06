@@ -215,6 +215,10 @@ func (uc *AccountUsecase) SeedDefaultAccounts(outletID uint) (int, error) {
 		{Code: "4103", Name: "Pendapatan Lain-lain", Type: "revenue", Level: 2, IsHeader: false, NormalBalance: "credit", ParentCode: "4000"},
 
 		{Code: "5101", Name: "HPP / Beban Pokok", Type: "expense", Level: 3, IsHeader: false, NormalBalance: "debit", ParentCode: "5100"},
+		// BUG-045: wadah jurnal selisih stock opname (susut/lebih persediaan).
+		// Tanpa akun ini, selisih opname tidak punya lawan jurnal 1103 dan
+		// buku besar 1103 tidak pernah sama dengan nilai fisik gudang.
+		{Code: "5107", Name: "Beban Susut Persediaan", Type: "expense", Level: 3, IsHeader: false, NormalBalance: "debit", ParentCode: "5100"},
 		{Code: "5201", Name: "Beban Operasional", Type: "expense", Level: 3, IsHeader: false, NormalBalance: "debit", ParentCode: "5200"},
 		{Code: "5202", Name: "Beban Gaji", Type: "expense", Level: 3, IsHeader: false, NormalBalance: "debit", ParentCode: "5200"},
 		{Code: "5203", Name: "Beban Sewa", Type: "expense", Level: 3, IsHeader: false, NormalBalance: "debit", ParentCode: "5200"},

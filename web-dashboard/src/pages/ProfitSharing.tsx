@@ -16,6 +16,7 @@ import { useCashbons, useCreateCashbon, useDeleteCashbon } from "../hooks/useCas
 import { useBaristas, useCreateBarista, useUpdateBarista, useDeleteBarista } from "../hooks/useBarista"
 import { ProfitSharingService } from "../services/profitSharingService"
 import { useToast } from "../hooks/use-toast"
+import { usePermissions } from "../hooks/usePermissions"
 import { formatNumber, formatDateTime } from "../lib/utils"
 import type { ProfitSharingPreview, ProfitSharingPeriod, ProfitSharingPerson, BaristaCashbon, Barista, ShiftConfig, ShiftBreakdown } from "../types"
 import { AttendanceModal } from "../components/profit-sharing/AttendanceModal"
@@ -178,12 +179,15 @@ const resolveSharingBasis = (c: {
 
 export default function ProfitSharing() {
   const { toast } = useToast()
-  // Peran diambil dari sesi: manajer hanya boleh MELIHAT (read-only).
-  // Semua aksi mutasi (draft, finalize, recalculate, sync, ubah kehadiran,
-  // tambah/hapus orang) khusus owner dan juga diblokir di backend.
+  // BUG-042: hak proses mengikuti matriks RBAC (modul "profit-sharing-process"),
+  // bukan hardcode role. Owner selalu penuh; manajer hanya read-only bila
+  // modul proses tidak diberikan "Kelola" oleh owner.
   const authUser = useSelector((state: RootState) => state.auth.user)
   const userRole = (authUser?.role || "").toLowerCase().trim()
-  const readOnly = userRole === "manager"
+  const { data: perms } = usePermissions()
+  const processLevel = perms?.modules?.["profit-sharing-process"] ?? 0
+  const canProcess = userRole === "owner" || processLevel >= 2
+  const readOnly = userRole !== "owner" && !canProcess
   const userName = (authUser?.name || "").toLowerCase().trim()
   const {
     periods, isLoading,

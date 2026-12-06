@@ -3,6 +3,7 @@ package usecase
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"math"
 	"sort"
 	"strconv"
@@ -1351,6 +1352,74 @@ func (uc *ProfitSharingUsecase) fetchFinancialsWithTx(tx *gorm.DB, start, end st
 }
 
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
+// AuditActor adalah pelaku operasi finansial yang wajib tercatat di audit_logs.
+type AuditActor struct {
+	ID   uint
+	Name string
+}
+
+// writeProfitSharingAudit mencatat aksi berdampak uang pada periode bagi hasil.
+// Best-effort: kegagalan audit tidak membatalkan operasi yang sudah committed,
+// tetapi dilaporkan ke log agar tidak hilang diam-diam.
+func (uc *ProfitSharingUsecase) writeProfitSharingAudit(actor AuditActor, aksi string, periodID, outletID uint, lama, baru interface{}) {
+	if actor.ID == 0 && actor.Name == "" {
+		return
+	}
+	w := NewAuditWriter(uc.db)
+	if err := w.Write(outletID, actor.ID, actor.Name, aksi, "profit_sharing_period", periodID, lama, baru, "", "applied"); err != nil {
+		log.Printf("WARNING: gagal menulis audit %s periode %d: %v", aksi, periodID, err)
+	}
+}
+
+func (uc *ProfitSharingUsecase) periodStatus(id uint) string {
+	period, err := uc.periodRepo.FindByID(id)
+	if err != nil || period == nil {
+		return ""
+	}
+	return period.Status
+}
+
+func firstOutletID(outletID []uint) uint {
+	if len(outletID) == 0 {
+		return 0
+	}
+	return outletID[0]
+}
+
+// FinalizeWithActor menjalankan Finalize lalu mencatat audit pelakunya.
+func (uc *ProfitSharingUsecase) FinalizeWithActor(id uint, ratio float64, actor AuditActor, outletID ...uint) error {
+	oldStatus := uc.periodStatus(id)
+	if err := uc.Finalize(id, ratio, outletID...); err != nil {
+		return err
+	}
+	uc.writeProfitSharingAudit(actor, "finalize", id, firstOutletID(outletID),
+		map[string]interface{}{"status": oldStatus},
+		map[string]interface{}{"status": "finalized", "ratio": ratio})
+	return nil
+}
+
+// MarkAsPaidWithActor menjalankan MarkAsPaid lalu mencatat audit pelakunya.
+func (uc *ProfitSharingUsecase) MarkAsPaidWithActor(id uint, actor AuditActor, outletID ...uint) error {
+	oldStatus := uc.periodStatus(id)
+	if err := uc.MarkAsPaid(id, outletID...); err != nil {
+		return err
+	}
+	uc.writeProfitSharingAudit(actor, "mark_paid", id, firstOutletID(outletID),
+		map[string]interface{}{"status": oldStatus},
+		map[string]interface{}{"status": "paid"})
+	return nil
+}
+
+// RecalculateWithActor menjalankan Recalculate lalu mencatat audit pelakunya.
+func (uc *ProfitSharingUsecase) RecalculateWithActor(id uint, ratio float64, actor AuditActor, outletID ...uint) error {
+	if err := uc.Recalculate(id, ratio, outletID...); err != nil {
+		return err
+	}
+	uc.writeProfitSharingAudit(actor, "recalculate", id, firstOutletID(outletID),
+		nil, map[string]interface{}{"ratio": ratio})
+	return nil
+}
+
 func (uc *ProfitSharingUsecase) Finalize(id uint, ratio float64, outletID ...uint) error {
 	if len(outletID) == 0 {
 		return domainErrors.NewInvalidInputError("outlet ID required")
