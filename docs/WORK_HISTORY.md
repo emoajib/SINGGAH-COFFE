@@ -325,3 +325,9 @@ Setelah deploy `2f358e8` (query konsisten) + data repair di atas, Total Penjuala
 ### Catatan operasional
 - Migrasi `2026-12-06_seed_account_5107.sql` WAJIB dijalankan sebelum opname berikutnya, kalau tidak jurnal susut dilewati (tercatat WARNING di log).
 - Nilai persediaan memakai harga terakhir input, bukan moving average. Selisih terhadap 1103 karena pembelian/opname historis harus diselesaikan lewat tombol penyesuaian owner.
+
+### Deploy produksi 2026-12-06 20:08 (release deploy-a8dc503)
+- `update-webhosting.sh` sukses: backup DB 9,3M + uploads 33M, health HTTP 200.
+- Migrasi baru terpasang: `ingredients.cost_updated_at`, `audit_logs`, seed akun `5107`.
+- Verifikasi: `https://sosiomen.com/health` = ok; bundle `index-BIfo4NK0.js` (build rilis ini) aktif; endpoint `/api/inventory/valuation` & `/reconciliation` terdaftar (401 tanpa token, bukan 404); upload baseline `product_1796315423.jpeg` tetap 200.
+- Sisa cek manual: satu upload foto produk lewat UI (butuh login) dan satu simpan Hak Akses oleh owner.
