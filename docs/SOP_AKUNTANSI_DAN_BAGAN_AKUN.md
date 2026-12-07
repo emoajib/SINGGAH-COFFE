@@ -89,3 +89,13 @@ Sistem menggunakan 5 tipe dasar akuntansi (`asset`, `liability`, `equity`, `reve
 #### SOP 3: Larangan Memposting Transaksi ke Akun Induk (Header)
 * Akun berkode kepala berakhiran `000` atau `00` dengan flag `is_header = true` dilarang digunakan dalam transaksi jurnal.
 * Sistem backend dan formulir antarmuka web secara otomatis menolak dan men-disable akun header.
+
+#### SOP 4: Membaca Laporan "Sumber Dana Cash & QRIS"
+* **Lokasi:** Buku Kas → tab **Sumber Dana Cash & QRIS**, dan Laporan Keuangan → section bernama sama.
+* **Struktur:** `Cash | QRIS | Lainnya | Total` untuk saldo awal, pemasukan, pengeluaran per kategori, dan saldo akhir. Di bawahnya: margin (laba kotor & laba bersih) dan referensi aset bahan baku.
+* **Aturan baca:**
+  1. `Saldo akhir = saldo awal + pemasukan − pengeluaran`, dihitung **terpisah per metode**. Selisih berarti ada entri kas yang belum tersinkron.
+  2. Baris **Penjualan** berasal dari order tersinkron (`reference = order:*`). Baris **Pemasukan lain** memuat modal investor/pinjaman — jangan digabung ke omzet.
+  3. **Nilai aset bahan baku TIDAK dijumlahkan ke saldo kas.** Persediaan adalah aset; bahan baru menjadi beban (HPP/COGS) saat terjual. Bila ingin menyelaraskan nilai buku `1103 Persediaan` dengan nilai fisik, gunakan panel **Rekonsiliasi Persediaan** (khusus Owner).
+  4. Metode **"Lainnya"** (transfer bank, e-wallet, jatah owner) ditampilkan di kolom sendiri agar tidak mengaburkan Cash/QRIS.
+* **Ekspor:** `Export XLSX` tersedia untuk semua peran yang boleh membuka Buku Kas; `Export PDF` mengikuti modul **Laporan** (kasir default tidak mendapatkannya karena memuat margin & aset).

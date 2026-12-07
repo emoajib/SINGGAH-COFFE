@@ -256,6 +256,9 @@ type CashBookRepository interface {
 	DeleteByProfitSharingPeriod(periodID uint, outletID ...uint) (int64, error)
 	// SumCashOutForShift menjumlahkan pengeluaran Cash selama shift (untuk ekspektasi laci).
 	SumCashOutForShift(cashierName string, openedAt, closedAt time.Time, outletID ...uint) (float64, error)
+	// SumBySource mengagregasi Buku Kas per method/type/category + saldo awal
+	// (sebelum `start`) dalam satu query — dipakai laporan "Sumber Dana Cash & QRIS".
+	SumBySource(start, end string, outletID ...uint) ([]entity.CashSourceRow, error)
 }
 
 type ProfitSharingPersonRepository interface {

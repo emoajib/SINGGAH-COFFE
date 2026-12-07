@@ -19,6 +19,7 @@ Wajib diperbarui setiap kali menyelesaikan satu item (fix/feature) sebelum commi
 | 1 | Akurasi Keuangan & Cash Flow (dashboard, PSAK date filter, settings allowlist, order_time) | Done (menunggu deploy) | `9938109`, `f4ffbc7`, `2ddc809`, `db4644c` | ✅ |
 | 2 | Integritas Bagi Hasil & Kasbon (partial settlement, filter beban, PSAK cashbon/mark-paid) | Done (menunggu deploy) | `8efd71d`, `9293a06`, `d747ec3` | ⏳ |
 | 3 | Keselarasan Operasional (public menu, tax/service PSAK, shift close, loyalty, stock opname) | Done (menunggu deploy) | `149064e`, `e52dc92`, `ab2ae4c`, `289af50`, `6140f17` | ⏳ |
+| 4 | Laporan "Sumber Dana Cash & QRIS" (agregasi Buku Kas + margin + aset persediaan, ekspor XLSX/PDF) | Done (menunggu deploy) | `-` | ⏳ |
 
 ---
 
@@ -331,3 +332,48 @@ Setelah deploy `2f358e8` (query konsisten) + data repair di atas, Total Penjuala
 - Migrasi baru terpasang: `ingredients.cost_updated_at`, `audit_logs`, seed akun `5107`.
 - Verifikasi: `https://sosiomen.com/health` = ok; bundle `index-BIfo4NK0.js` (build rilis ini) aktif; endpoint `/api/inventory/valuation` & `/reconciliation` terdaftar (401 tanpa token, bukan 404); upload baseline `product_1796315423.jpeg` tetap 200.
 - Sisa cek manual: satu upload foto produk lewat UI (butuh login) dan satu simpan Hak Akses oleh owner.
+
+---
+
+## 2026-12-07 — Laporan "Sumber Dana Cash & QRIS" (fitur, tanpa migrasi)
+
+### Tujuan
+Owner dapat melihat **dari mana uang Cash & QRIS berasal** dan **ke mana perginya**, dengan kolom
+terpisah `Cash | QRIS | Lainnya | Total`, plus margin (laba kotor & laba bersih) dan nilai aset
+bahan baku sebagai referensi.
+
+### Yang dibangun
+- Backend (agregasi, tanpa tabel baru):
+  - `repository.CashBookRepository.SumBySource(start, end, outletID)` — SATU query agregat per
+    `(method, type, category, sales)` + saldo awal (baris sebelum `start`), filter outlet & soft-delete.
+  - `usecase.SummarizeCashSources` (fungsi murni, mudah diuji) menghitung saldo awal, pemasukan
+    (penjualan vs pemasukan lain), pengeluaran per kategori, dan saldo akhir per metode.
+  - `ReportUsecase.GetCashSourceBreakdown` menggabungkan agregasi Buku Kas + `GetProfitLossReport`
+    (margin, supaya tidak ada rumus ganda) + `SummarizeValuation` (aset persediaan).
+  - `GET /api/cash-book/source-breakdown` (modul `cash-book`) — role kasir tetap boleh melihat,
+    tetapi kolom margin/HPP di-nol-kan + `financials_hidden=true` (proteksi BFLA, konsisten dashboard).
+  - `GET /api/reports/cash-source/export/pdf` (modul `reports`) — PDF memuat margin & aset, jadi
+    kasir default tidak boleh (matriks Hak Akses menentukan).
+- Frontend:
+  - `components/cash/CashSourceBreakdownPanel.tsx` — kartu ringkasan, tabel sumber dana, margin,
+    aset referensi, filter bulan + rentang tanggal, ekspor **XLSX** (SheetJS, 2 sheet) & **PDF**.
+  - Tab **"Sumber Dana Cash & QRIS"** di halaman Buku Kas (di samping Riwayat Kas).
+  - Section **"Sumber Dana Cash & QRIS"** di halaman Laporan (mengikuti filter periode laporan).
+
+### Aturan akuntansi yang dipegang
+1. Saldo akhir = saldo awal + pemasukan − pengeluaran, **per metode**. Tidak ada angka yang dipakai ganda.
+2. Penjualan dikenali dari `reference LIKE 'order:%'` (hasil sinkron) sehingga terpisah dari
+   pemasukan lain (modal investor, dll.).
+3. Nilai persediaan **tidak pernah** dijumlahkan ke saldo kas — itu aset (uang tertanam di bahan).
+4. Margin memakai laporan laba rugi periode yang sama (HPP via COGS resep, bukan pembelian bahan).
+
+### Test regresi
+- `TestCashSource_SaldoBalance`, `TestCashSource_SalesVsOtherIncome`,
+  `TestCashSource_ExpenseCategoriesPerMethod`, `TestCashSource_UnknownMethodFallsBackToOther`,
+  `TestCashSource_EmptyPeriod` (usecase, murni).
+- `TestCashBookRepo_SumBySource` (repository, SQL: filter outlet, soft-delete, batas periode).
+
+### Guardrail
+- Tidak ada role hardcode: UI memakai `useCan("reports", 1)` untuk tombol PDF; tabel tetap mengikuti
+  modul `cash-book`.
+- Tidak ada `2>/dev/null` atau goroutine baru; 4 query agregat per permintaan (aman shared hosting).

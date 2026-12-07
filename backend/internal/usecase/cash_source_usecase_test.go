@@ -1,0 +1,122 @@
+package usecase
+
+import (
+	"testing"
+
+	"singgah-pos-backend/internal/domain/entity"
+
+	"github.com/stretchr/testify/assert"
+)
+
+// TestCashSource_SaldoBalance memastikan identitas dasar laporan:
+// saldo akhir = saldo awal + pemasukan − pengeluaran, per metode.
+func TestCashSource_SaldoBalance(t *testing.T) {
+	rows := []entity.CashSourceRow{
+		// saldo awal (sebelum periode)
+		{Method: "Cash", Type: "income", Category: "Penjualan", IsSales: true, OpeningAmount: 800_000},
+		{Method: "Cash", Type: "expense", Category: "Operasional", OpeningAmount: 300_000},
+		{Method: "QRIS", Type: "income", Category: "Penjualan", IsSales: true, OpeningAmount: 1_200_000},
+		{Method: "Lainnya", Type: "income", Category: "Modal", OpeningAmount: 200_000},
+		// aktivitas periode
+		{Method: "Cash", Type: "income", Category: "Penjualan", IsSales: true, PeriodAmount: 500_000},
+		{Method: "Cash", Type: "expense", Category: "Bahan Baku", PeriodAmount: 250_000},
+		{Method: "QRIS", Type: "income", Category: "Penjualan", IsSales: true, PeriodAmount: 700_000},
+	}
+
+	out := SummarizeCashSources(rows, "2026-11-01", "2026-11-30")
+
+	assert.Equal(t, 500_000.0, out.OpeningCash)  // 800k - 300k
+	assert.Equal(t, 1_200_000.0, out.OpeningQRIS)
+	assert.Equal(t, 200_000.0, out.OpeningOther)
+
+	assert.Equal(t, 500_000.0, out.SalesCash)
+	assert.Equal(t, 700_000.0, out.SalesQRIS)
+
+	assert.Equal(t, 250_000.0, out.ExpenseCash)
+	assert.Equal(t, 0.0, out.ExpenseQRIS)
+
+	// saldo akhir = awal + masuk - keluar
+	assert.Equal(t, 750_000.0, out.ClosingCash) // 500k + 500k - 250k
+	assert.Equal(t, 1_900_000.0, out.ClosingQRIS)
+	assert.Equal(t, 200_000.0, out.ClosingOther)
+}
+
+// TestCashSource_SalesVsOtherIncome memastikan penjualan (reference order:*)
+// tidak tercampur dengan pemasukan lain agar tidak dobel hitung di laporan.
+func TestCashSource_SalesVsOtherIncome(t *testing.T) {
+	rows := []entity.CashSourceRow{
+		{Method: "Cash", Type: "income", Category: "Penjualan", IsSales: true, PeriodAmount: 1_000_000},
+		{Method: "Cash", Type: "income", Category: "Modal Investor", IsSales: false, PeriodAmount: 400_000},
+	}
+
+	out := SummarizeCashSources(rows, "2026-11-01", "2026-11-30")
+
+	assert.Equal(t, 1_000_000.0, out.SalesCash)
+	assert.Equal(t, 400_000.0, out.OtherIncomeCash)
+	assert.Equal(t, 1_400_000.0, out.IncomeCash)
+
+	if assert.Len(t, out.IncomeCategories, 1) {
+		assert.Equal(t, "Modal Investor", out.IncomeCategories[0].Category)
+		assert.Equal(t, 400_000.0, out.IncomeCategories[0].Cash)
+		assert.Equal(t, 400_000.0, out.IncomeCategories[0].Total)
+	}
+}
+
+// TestCashSource_ExpenseCategoriesPerMethod memastikan rincian pengeluaran
+// dipisah per metode dan diurutkan dari nominal terbesar.
+func TestCashSource_ExpenseCategoriesPerMethod(t *testing.T) {
+	rows := []entity.CashSourceRow{
+		{Method: "Cash", Type: "expense", Category: "Bahan Baku", PeriodAmount: 300_000},
+		{Method: "QRIS", Type: "expense", Category: "Bahan Baku", PeriodAmount: 200_000},
+		{Method: "Cash", Type: "expense", Category: "Gaji & Upah", PeriodAmount: 900_000},
+		{Method: "Transfer", Type: "expense", Category: "Operasional", PeriodAmount: 50_000},
+	}
+
+	out := SummarizeCashSources(rows, "2026-11-01", "2026-11-30")
+
+	assert.Equal(t, 1_200_000.0, out.ExpenseCash)
+	assert.Equal(t, 200_000.0, out.ExpenseQRIS)
+	assert.Equal(t, 50_000.0, out.ExpenseOther)
+
+	if assert.Len(t, out.ExpenseCategories, 3) {
+		// terbesar dulu: Gaji 900k, Bahan Baku 500k, Operasional 50k
+		assert.Equal(t, "Gaji & Upah", out.ExpenseCategories[0].Category)
+		assert.Equal(t, 900_000.0, out.ExpenseCategories[0].Cash)
+
+		assert.Equal(t, "Bahan Baku", out.ExpenseCategories[1].Category)
+		assert.Equal(t, 300_000.0, out.ExpenseCategories[1].Cash)
+		assert.Equal(t, 200_000.0, out.ExpenseCategories[1].QRIS)
+		assert.Equal(t, 500_000.0, out.ExpenseCategories[1].Total)
+
+		assert.Equal(t, "Operasional", out.ExpenseCategories[2].Category)
+		assert.Equal(t, 50_000.0, out.ExpenseCategories[2].Other)
+	}
+}
+
+// TestCashSource_UnknownMethodFallsBackToOther memastikan metode tak dikenal
+// (Transfer, e-wallet, kosong) masuk kolom "Lainnya", bukan hilang dari saldo.
+func TestCashSource_UnknownMethodFallsBackToOther(t *testing.T) {
+	rows := []entity.CashSourceRow{
+		{Method: "", Type: "income", Category: "Penjualan", IsSales: true, PeriodAmount: 100_000},
+		{Method: "Transfer", Type: "income", Category: "Penjualan", IsSales: true, PeriodAmount: 50_000},
+		{Method: "qris", Type: "income", Category: "Penjualan", IsSales: true, PeriodAmount: 75_000},
+	}
+
+	out := SummarizeCashSources(rows, "2026-11-01", "2026-11-30")
+
+	assert.Equal(t, 150_000.0, out.SalesOther)
+	assert.Equal(t, 75_000.0, out.SalesQRIS)
+	assert.Equal(t, 150_000.0, out.ClosingOther)
+	assert.Equal(t, 75_000.0, out.ClosingQRIS)
+}
+
+// TestCashSource_EmptyPeriod memastikan periode tanpa transaksi tetap
+// menghasilkan struktur valid (tidak nil, kategori kosong) agar UI aman.
+func TestCashSource_EmptyPeriod(t *testing.T) {
+	out := SummarizeCashSources(nil, "2026-11-01", "2026-11-30")
+
+	assert.NotNil(t, out)
+	assert.Equal(t, 0.0, out.ClosingCash)
+	assert.Empty(t, out.ExpenseCategories)
+	assert.Empty(t, out.IncomeCategories)
+}

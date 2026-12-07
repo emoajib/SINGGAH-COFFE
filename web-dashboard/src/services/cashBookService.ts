@@ -1,5 +1,5 @@
 import api from '../lib/api'
-import type { CashBook, CashBookRequest } from '../types'
+import type { CashBook, CashBookRequest, CashSourceBreakdown } from '../types'
 
 export const CashBookService = {
   getCashBooks: async (params?: {
@@ -40,6 +40,13 @@ export const CashBookService = {
   // Vetted by AI - Manual Review Required by Senior Engineer/Manager
   exchangeCash: async (req: ExchangeCashRequest): Promise<ExchangeCashResult> => {
     const response = await api.post<ExchangeCashResult>('/cash-book/exchange', req)
+    return response.data
+  },
+
+  // Laporan "Sumber Dana Cash & QRIS": saldo awal, pemasukan, pengeluaran per
+  // kategori, saldo akhir, margin, dan nilai aset persediaan (referensi).
+  getSourceBreakdown: async (params: { start?: string; end?: string }): Promise<CashSourceBreakdown> => {
+    const response = await api.get<CashSourceBreakdown>('/cash-book/source-breakdown', { params })
     return response.data
   },
 }

@@ -121,6 +121,7 @@ func main() {
 		Outlet:           handler.NewOutletHandler(outletUsecase),
 		CashRegister:     handler.NewCashRegisterHandler(cashRegisterUsecase),
 		CashBook:         handler.NewCashBookHandler(cashBookUsecase),
+		CashSource:       handler.NewCashSourceHandler(reportUsecase),
 		Backup:           handler.NewBackupHandler(db, &cfg),
 		Sync:             handler.NewSyncHandler(&cfg),
 		ProductionTarget: handler.NewProductionTargetHandler(productionTargetUsecase),

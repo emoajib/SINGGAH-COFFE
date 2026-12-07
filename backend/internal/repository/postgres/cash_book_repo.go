@@ -322,6 +322,35 @@ func (r *cashBookRepository) SumCashOutForShift(cashierName string, openedAt, cl
 	return total, err
 }
 
+// SumBySource mengagregasi Buku Kas per (method, type, category, sales/other)
+// sekaligus menghitung saldo awal (baris sebelum `start`). Satu query untuk
+// menghindari N+1 di shared hosting.
+//
+// Catatan: SEMUA entri ikut dihitung (termasuk modal laci & tukar uang) agar
+// saldo akhir konsisten dengan Buku Kas. Klasifikasi kategori hanya untuk
+// tampilan, bukan untuk mengubah saldo.
+func (r *cashBookRepository) SumBySource(start, end string, outletID ...uint) ([]entity.CashSourceRow, error) {
+	selectQ := `COALESCE(NULLIF(TRIM(method), ''), 'Lainnya') AS method,
+		type,
+		COALESCE(NULLIF(TRIM(category), ''), 'Lainnya') AS category,
+		CASE WHEN reference LIKE 'order:%' THEN 1 ELSE 0 END AS is_sales,
+		COALESCE(SUM(CASE WHEN DATE(date) >= ? AND DATE(date) <= ? THEN amount ELSE 0 END), 0) AS period_amount,
+		COALESCE(SUM(CASE WHEN DATE(date) < ? THEN amount ELSE 0 END), 0) AS opening_amount`
+
+	tx := r.db.Table("cash_books").
+		Select(selectQ, start, end, start).
+		Where("deleted_at IS NULL").
+		Where("DATE(date) <= ?", end).
+		Group("method, type, category, is_sales")
+	tx = scopeOutlet(tx, "cash_books", outletID...)
+
+	var rows []entity.CashSourceRow
+	if err := tx.Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
 func toDomainCashBook(m *models.CashBook) *entity.CashBook {
 	return &entity.CashBook{
 		ID:           m.ID,

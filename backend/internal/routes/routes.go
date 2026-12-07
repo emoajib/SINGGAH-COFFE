@@ -26,6 +26,7 @@ type Handlers struct {
 	Permission       *handler.PermissionHandler
 	StockOpname      *handler.StockOpnameHandler
 	CashBook         *handler.CashBookHandler
+	CashSource       *handler.CashSourceHandler
 	ProfitSharing    *handler.ProfitSharingHandler
 	ShiftConfig      *handler.ShiftConfigHandler
 	Schedule         *handler.ScheduleHandler
@@ -147,6 +148,9 @@ func SetupRoutes(r *gin.Engine, h *Handlers, db *gorm.DB) {
 			protected.GET("/reports/sales-summary", middleware.RoleMiddleware("owner", "manager"), h.Report.GetSalesSummary)
 			protected.GET("/reports/profit-loss/export/csv", middleware.RoleMiddleware("owner", "manager"), h.Report.ExportProfitLossCSV)
 			protected.GET("/reports/profit-loss/export/pdf", middleware.RoleMiddleware("owner", "manager"), h.Report.ExportProfitLossPDF)
+			// Ekspor PDF Sumber Dana: modul "reports" (kasir default None) agar
+			// margin & aset tidak ikut terekspor tanpa izin matriks Hak Akses.
+			protected.GET("/reports/cash-source/export/pdf", middleware.RoleMiddleware("owner", "manager"), h.CashSource.ExportCashSourcePDF)
 			protected.GET("/reports/product-performance", middleware.RoleMiddleware("owner", "manager"), h.Report.GetProductPerformance)
 			protected.GET("/integrations/logs", middleware.RoleMiddleware("owner"), h.Webhook.GetWebhookLogs)
 
@@ -197,6 +201,9 @@ func SetupRoutes(r *gin.Engine, h *Handlers, db *gorm.DB) {
 			// Buku Kas (Cash Book)
 			// Vetted by AI - Manual Review Required by Senior Engineer/Manager
 			protected.GET("/cash-book", middleware.RoleMiddleware("owner", "manager", "cashier"), h.CashBook.GetCashBooks)
+			// Sumber Dana Cash & QRIS — agregasi Buku Kas + margin + aset persediaan.
+			// Registers before /cash-book/:id agar segmen statis tidak tertukar.
+			protected.GET("/cash-book/source-breakdown", middleware.RoleMiddleware("owner", "manager", "cashier"), h.CashSource.GetCashSourceBreakdown)
 			protected.POST("/cash-book/sync", middleware.RoleMiddleware("owner", "manager", "cashier"), h.CashBook.SyncFromTransactions)
 			protected.POST("/cash-book/exchange", middleware.RoleMiddleware("owner", "manager", "cashier"), h.CashBook.ExchangeCash)
 			protected.GET("/cash-book/:id", middleware.RoleMiddleware("owner", "manager", "cashier"), h.CashBook.GetCashBook)

@@ -12,6 +12,7 @@ import { useCan } from "../hooks/usePermissions"
 import { useToast } from "../hooks/use-toast"
 import { formatNumber } from "../lib/utils"
 import ExchangeCashModal from "../components/cash/ExchangeCashModal"
+import CashSourceBreakdownPanel from "../components/cash/CashSourceBreakdownPanel"
 
 export default function CashBookPage() {
   const [search, setSearch] = useState("")
@@ -20,6 +21,8 @@ export default function CashBookPage() {
   const [methodFilter, setMethodFilter] = useState("")
   const [typeFilter, setTypeFilter] = useState("")
   const [categoryFilter, setCategoryFilter] = useState("")
+  // Tab: riwayat entri kas vs laporan sumber dana Cash & QRIS.
+  const [view, setView] = useState<"history" | "source">("history")
 
   const { data: stockValuation } = useStockValuation()
   const { items, isLoading, refetch, createMut, updateMut, deleteMut, syncMut } = useCashBook({
@@ -165,6 +168,24 @@ export default function CashBookPage() {
           <p className="text-gray-500">Catat arus kas masuk & keluar serta pantau saldo Cash dan QRIS secara real-time.</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <div className="inline-flex rounded-lg border bg-slate-50 p-0.5 mr-1" role="tablist" aria-label="Tampilan Buku Kas">
+            <button
+              role="tab"
+              aria-selected={view === "history"}
+              onClick={() => setView("history")}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${view === "history" ? "bg-white shadow-sm text-slate-900" : "text-slate-500 hover:text-slate-700"}`}
+            >
+              Riwayat Kas
+            </button>
+            <button
+              role="tab"
+              aria-selected={view === "source"}
+              onClick={() => setView("source")}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition ${view === "source" ? "bg-white shadow-sm text-slate-900" : "text-slate-500 hover:text-slate-700"}`}
+            >
+              Sumber Dana Cash &amp; QRIS
+            </button>
+          </div>
           <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isLoading}>
             {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Segarkan"}
           </Button>
@@ -185,6 +206,10 @@ export default function CashBookPage() {
         </div>
       </div>
 
+      {view === "source" ? (
+        <CashSourceBreakdownPanel />
+      ) : (
+        <>
       {/* R5: Panel nilai persediaan (aset) + ringkasan bahan baku */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="border-none shadow-sm bg-gradient-to-br from-amber-50 to-orange-50 border-l-4 border-amber-500">
@@ -469,6 +494,9 @@ export default function CashBookPage() {
           </div>
         </CardContent>
       </Card>
+
+        </>
+      )}
 
       {/* Modal */}
       <Dialog

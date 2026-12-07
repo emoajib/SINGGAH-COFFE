@@ -22,6 +22,7 @@ import { Badge } from "../components/ui/badge"
 import { Button } from "../components/ui/button"
 import { Input } from "../components/ui/input"
 import { formatNumber } from "../lib/utils"
+import CashSourceBreakdownPanel from "../components/cash/CashSourceBreakdownPanel"
 import {
     AreaChart,
     Area,
@@ -483,6 +484,24 @@ const Reports: React.FC = () => {
                     </Card>
                 </div>
             </div>
+
+            {/* Sumber Dana Cash & QRIS — dari mana uang tunai/QRIS berasal */}
+            <Card className="border-none shadow-xl glass-panel no-print">
+                <CardHeader>
+                    <CardTitle className="text-lg font-black text-gray-900">Sumber Dana Cash &amp; QRIS</CardTitle>
+                    <CardDescription>
+                        Rincian asal uang tunai dan QRIS: penjualan, pemasukan lain, pengeluaran per kategori,
+                        saldo akhir, margin, dan nilai aset bahan baku (referensi, bukan kas).
+                    </CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <CashSourceBreakdownPanel
+                        startDate={dateRange.start}
+                        endDate={dateRange.end}
+                        hidePeriodControls
+                    />
+                </CardContent>
+            </Card>
 
             {/* Operational Metrics Row */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-8 no-print">

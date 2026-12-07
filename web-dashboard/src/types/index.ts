@@ -957,3 +957,55 @@ export interface CustomerFeedback {
 }
 
 
+
+// ─── Sumber Dana Cash & QRIS (laporan agregasi Buku Kas) ─────────────────────
+export interface CashSourceCategory {
+  category: string
+  cash: number
+  qris: number
+  other: number
+  total: number
+}
+
+export interface CashSourceBreakdown {
+  start_date: string
+  end_date: string
+  as_of: string
+
+  opening_cash: number
+  opening_qris: number
+  opening_other: number
+
+  sales_cash: number
+  sales_qris: number
+  sales_other: number
+  other_income_cash: number
+  other_income_qris: number
+  other_income_other: number
+  income_cash: number
+  income_qris: number
+  income_other: number
+
+  expense_cash: number
+  expense_qris: number
+  expense_other: number
+  expense_categories: CashSourceCategory[]
+  income_categories: CashSourceCategory[]
+
+  closing_cash: number
+  closing_qris: number
+  closing_other: number
+
+  revenue: number
+  cogs: number
+  gross_profit: number
+  total_expenses: number
+  net_profit: number
+  financials_hidden: boolean
+
+  inventory_warehouse: number
+  inventory_kedai: number
+  inventory_total: number
+  inventory_as_of: string
+  price_basis: string
+}
