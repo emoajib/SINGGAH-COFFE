@@ -7,9 +7,10 @@ import { Dialog } from "../components/ui/dialog"
 import { Search, Calendar, Filter, Printer, Eye, Loader2, Trash2, CheckCircle2, DollarSign, Wallet, Clock, CreditCard, Banknote, Edit2 } from "lucide-react"
 import { useOrders, useVoidOrder, useCompleteOrder, useUpdatePaymentMethod } from "../hooks/useOrders"
 import { useToast } from "../hooks/use-toast"
+import { formatCurrency } from "../lib/utils"
+import { useCan } from "../hooks/usePermissions"
 import { useSelector } from "react-redux"
 import { RootState } from "../store"
-import { formatCurrency } from "../lib/utils"
 import { useSettings } from "../hooks/useSettings"
 import api from "../lib/api"
 
@@ -27,7 +28,10 @@ export default function Sales() {
     const [paymentMethodFilter, setPaymentMethodFilter] = useState("")
     const { toast } = useToast()
 
-    const isOwnerOrManager = user?.role === 'owner' || user?.role === 'manager'
+    // BUG-042: gating mengikuti matriks RBAC, bukan role hardcode.
+    const canViewReports = useCan("reports", 1)
+    const canManageSales = useCan("sales", 2)
+    const canViewDailyTarget = useCan("kebutuhan-stok", 1)
 
     const { data: orders = [], isLoading: loading, refetch } = useOrders(50, 0, startDate, endDate, statusFilter)
     const voidOrder = useVoidOrder()
@@ -40,7 +44,7 @@ export default function Sales() {
     const [plLoading, setPlLoading] = useState(false)
 
     useEffect(() => {
-        if (!isOwnerOrManager) return
+        if (!canViewReports) return
         const fetchPL = async () => {
             setPlLoading(true)
             try {
@@ -60,7 +64,7 @@ export default function Sales() {
             }
         }
         fetchPL()
-    }, [startDate, endDate, isOwnerOrManager])
+    }, [startDate, endDate, canViewReports])
 
     const handleToday = () => {
         const today = new Date().toISOString().slice(0, 10)
@@ -76,7 +80,7 @@ export default function Sales() {
     const [dtLoading, setDtLoading] = useState(false)
 
     useEffect(() => {
-        if (!isOwnerOrManager) return
+        if (!canViewReports) return
         const fetchPP = async () => {
             setPpLoading(true)
             try {
@@ -92,10 +96,10 @@ export default function Sales() {
             }
         }
         fetchPP()
-    }, [startDate, endDate, isOwnerOrManager])
+    }, [startDate, endDate, canViewReports])
 
     useEffect(() => {
-        if (user?.role !== 'owner') return
+        if (!canViewDailyTarget) return
         const fetchDT = async () => {
             setDtLoading(true)
             try {
@@ -111,7 +115,7 @@ export default function Sales() {
             }
         }
         fetchDT()
-    }, [startDate, endDate, user?.role])
+    }, [startDate, endDate, canViewDailyTarget])
 
     const handleComplete = async (id: number) => {
         try {
@@ -287,7 +291,7 @@ export default function Sales() {
             </Card>
 
             {/* Profit Cards - Owner/Manager Only */}
-            {isOwnerOrManager && (
+            {canViewReports && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <Card>
                         <CardHeader className="flex flex-row items-center justify-between pb-2">
@@ -338,7 +342,7 @@ export default function Sales() {
             )}
 
             {/* Per-Menu Performance - Owner/Manager Only */}
-            {isOwnerOrManager && (
+            {canViewReports && (
                 <Card className="border-none shadow-sm">
                     <CardHeader className="pb-2">
                         <CardTitle>Performa per Menu</CardTitle>
@@ -382,7 +386,7 @@ export default function Sales() {
             )}
 
             {/* Daily Target & Realization - Owner Only */}
-            {user?.role === 'owner' && (
+            {canViewDailyTarget && (
                 <Card className="border-none shadow-sm">
                     <CardHeader className="pb-2">
                         <div className="flex items-center justify-between">
@@ -549,12 +553,12 @@ export default function Sales() {
                                                     >
                                                         <Eye className="w-4 h-4" />
                                                     </Button>
-                                                    {user?.role === 'owner' && (
+                                                    {canManageSales && (
                                                         <Button size="icon" variant="ghost" className="h-8 w-8 opacity-50 cursor-not-allowed" title="Driver thermal coming soon">
                                                             <Printer className="w-4 h-4" />
                                                         </Button>
                                                     )}
-                                                    {order.status !== 'Void' && (user?.role === 'owner' || user?.role === 'manager') && (
+                                                    {order.status !== 'Void' && canManageSales && (
                                                         <Button
                                                             size="icon"
                                                             variant="ghost"
@@ -564,7 +568,7 @@ export default function Sales() {
                                                             <Trash2 className="w-4 h-4" />
                                                         </Button>
                                                     )}
-                                                    {user?.role === 'owner' && order.status !== 'Void' && (
+                                                    {user?.role === 'owner' && order.status !== 'Void' && ( // role-guard: ubah metode pembayaran khusus owner (audit finansial)
                                                         <Button
                                                             size="icon"
                                                             variant="ghost"
@@ -609,7 +613,7 @@ export default function Sales() {
                                 <CheckCircle2 className="w-4 h-4" /> Tandai Lunas (Selesaikan)
                             </Button>
                         )}
-                        {user?.role === 'owner' && (
+                        {canManageSales && (
                             <Button variant="default" className="w-full sm:w-auto gap-2 opacity-50 cursor-not-allowed">
                                 <Printer className="w-4 h-4" /> Cetak Struk Fisik
                             </Button>

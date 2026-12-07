@@ -102,6 +102,20 @@ jobs:
           exit 1
         fi
 
+  # Guard anti-regresi bug lama: RBAC hardcode (BUG-042), model vs DDL
+  # (BUG-041/044), dan error yang ditelan pada operasi kritis (BUG-041/045).
+  code-guardrails:
+    name: Code Guardrails (RBAC / Migration / Errors)
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: RBAC hardcode guard
+      run: ./scripts/check-rbac-hardcode.sh
+    - name: Model ↔ Migration guard
+      run: ./scripts/check-model-migration.sh
+    - name: Swallowed-error guard
+      run: ./scripts/check-swallowed-errors.sh
+
   backend-check:
     name: Backend Build & Test
     runs-on: ubuntu-latest
@@ -237,7 +251,7 @@ jobs:
   publish-deploy-package:
     name: Build & Publish deploy.tar.gz
     runs-on: ubuntu-latest
-    needs: [commit-lint, secrets-scan, shared-hosting-constraints, backend-check, web-dashboard-check, bug-registry-validation]
+    needs: [commit-lint, secrets-scan, shared-hosting-constraints, code-guardrails, backend-check, web-dashboard-check, bug-registry-validation]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write

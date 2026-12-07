@@ -19,6 +19,7 @@ import { SopSettings } from "./Settings/SopSettings"
 import { PrinterSettings } from "./Settings/PrinterSettings"
 import { NotificationSettings } from "./Settings/NotificationSettings"
 import { IntegrationSettings } from "./Settings/IntegrationSettings"
+import { useCan } from "../hooks/usePermissions"
 import { SelfOrderSettings } from "./Settings/SelfOrderSettings"
 import { ShiftConfigSettings } from "./Settings/ShiftConfigSettings"
 
@@ -28,9 +29,16 @@ import { ShiftConfigSettings } from "./Settings/ShiftConfigSettings"
 export default function Settings() {
     const { user } = useSelector((state: RootState) => state.auth)
 
+    // BUG-042: visibilitas & hak simpan mengikuti matriks RBAC.
+    // settings-admin/staff/akses adalah modul terkunci (selalu owner-only).
+    const canAdmin = useCan("settings-admin", 2)
+    const canStaff = useCan("staff", 2)
+    const canAkses = useCan("akses", 2)
+    const canIntegrasi = useCan("integration", 2)
+
     const [loading, setLoading] = useState(true)
     const [saving, setSaving] = useState(false)
-    const [activeSection, setActiveSection] = useState(user?.role === 'owner' ? "profile" : "printer")
+    const [activeSection, setActiveSection] = useState<string>("printer")
 
     // Settings state
     const [settings, setSettings] = useState<Record<string, string>>({
@@ -122,12 +130,17 @@ export default function Settings() {
         return () => clearTimeout(timer)
     }, [])
 
-    // Load users for owner
+    // Buka "Profil Outlet" default untuk pengguna yang boleh mengubah pengaturan.
     useEffect(() => {
-        if (user?.role === 'owner') {
+        if (canAdmin) setActiveSection((prev) => (prev === "printer" ? "profile" : prev))
+    }, [canAdmin])
+
+    // Load users bila punya akses Kelola Staff
+    useEffect(() => {
+        if (canStaff) {
             usersManager.list().then(setStaffList)
         }
-    }, [])
+    }, [canStaff])
 
     const handleInputChange = (key: string, value: string) => {
         setSettings(prev => ({ ...prev, [key]: value }))
@@ -154,8 +167,8 @@ export default function Settings() {
     }
 
     const handleSaveSettings = async () => {
-        if (user?.role !== 'owner') {
-            alert("Hanya pemilik yang dapat menyimpan pengaturan.")
+        if (!canAdmin) {
+            alert("Anda tidak punya hak mengubah pengaturan (modul Pengaturan (ubah)).")
             return
         }
         try {
@@ -264,7 +277,7 @@ export default function Settings() {
             <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
                 {/* Settings Navigation Sidebar */}
                 <div className="space-y-1">
-                    {user?.role === 'owner' && (
+                    {canAdmin && (
                         <Button
                             variant={activeSection === "profile" ? "secondary" : "ghost"}
                             className="w-full justify-start gap-3"
@@ -273,7 +286,7 @@ export default function Settings() {
                             <Store className="w-4 h-4" /> Profil Outlet
                         </Button>
                     )}
-                    {user?.role === 'owner' && (
+                    {canAdmin && (
                         <Button
                             variant={activeSection === "admin" ? "secondary" : "ghost"}
                             className="w-full justify-start gap-3"
@@ -282,7 +295,7 @@ export default function Settings() {
                             <UserIcon className="w-4 h-4" /> Akun Pemilik
                         </Button>
                     )}
-                    {user?.role === 'owner' && (
+                    {canStaff && (
                         <Button
                             variant={activeSection === "staff" ? "secondary" : "ghost"}
                             className="w-full justify-start gap-3"
@@ -291,7 +304,7 @@ export default function Settings() {
                             <Users className="w-4 h-4" /> Manajemen Staff
                         </Button>
                     )}
-                    {user?.role === 'owner' && (
+                    {canAkses && (
                         <Button
                             variant={activeSection === "akses" ? "secondary" : "ghost"}
                             className="w-full justify-start gap-3"
@@ -300,7 +313,7 @@ export default function Settings() {
                             <Users className="w-4 h-4" /> Hak Akses
                         </Button>
                     )}
-                    {user?.role === 'owner' && (
+                    {canAdmin && (
                         <Button
                             variant={activeSection === "shift" ? "secondary" : "ghost"}
                             className="w-full justify-start gap-3"
@@ -309,7 +322,7 @@ export default function Settings() {
                             <Users className="w-4 h-4" /> Shift Bagi Hasil
                         </Button>
                     )}
-                    {user?.role === 'owner' && (
+                    {canAdmin && (
                         <Button
                             variant={activeSection === "tax" ? "secondary" : "ghost"}
                             className="w-full justify-start gap-3"
@@ -318,7 +331,7 @@ export default function Settings() {
                             <Percent className="w-4 h-4" /> Pajak & Layanan
                         </Button>
                     )}
-                    {user?.role === 'owner' && (
+                    {canAdmin && (
                         <Button
                             variant={activeSection === "sop" ? "secondary" : "ghost"}
                             className="w-full justify-start gap-3"
@@ -341,7 +354,7 @@ export default function Settings() {
                     >
                         <Bell className="w-4 h-4" /> Notifikasi
                     </Button>
-                    {user?.role === 'owner' && (
+                    {canIntegrasi && (
                         <Button
                             variant={activeSection === "integrations" ? "secondary" : "ghost"}
                             className="w-full justify-start gap-3"
@@ -350,7 +363,7 @@ export default function Settings() {
                             <Zap className="w-4 h-4" /> API Integrasi
                         </Button>
                     )}
-                    {(user?.role === 'owner' || user?.role === 'manager') && (
+                    {canIntegrasi && (
                         <Button
                             variant={activeSection === "self-order" ? "secondary" : "ghost"}
                             className="w-full justify-start gap-3"
@@ -364,7 +377,7 @@ export default function Settings() {
                 {/* Main Settings Content Area */}
                 <div className="lg:col-span-3 space-y-6">
 
-                    {activeSection === "profile" && user?.role === 'owner' && (
+                    {activeSection === "profile" && canAdmin && (
                         <ProfileSettings
                             settings={settings}
                             saving={saving}
@@ -374,7 +387,7 @@ export default function Settings() {
                         />
                     )}
 
-                    {activeSection === "self-order" && (user?.role === 'owner' || user?.role === 'manager') && (
+                    {activeSection === "self-order" && canIntegrasi && (
                         <SelfOrderSettings
                             settings={settings}
                             saving={saving}
@@ -383,7 +396,7 @@ export default function Settings() {
                         />
                     )}
 
-                    {activeSection === "admin" && user?.role === 'owner' && (
+                    {activeSection === "admin" && canAdmin && (
                         <AccountSettings
                             profile={profile}
                             passwordForm={passwordForm}
@@ -396,7 +409,7 @@ export default function Settings() {
                         />
                     )}
 
-                    {activeSection === "staff" && user?.role === 'owner' && (
+                    {activeSection === "staff" && canStaff && (
                         <StaffSettings
                             staffList={staffList}
                             currentUser={user}
@@ -489,15 +502,15 @@ export default function Settings() {
                         </div>
                     )}
 
-                    {activeSection === "akses" && user?.role === 'owner' && (
+                    {activeSection === "akses" && canAkses && (
                         <AccessSettings />
                     )}
 
-                    {activeSection === "shift" && user?.role === 'owner' && (
+                    {activeSection === "shift" && canAdmin && (
                         <ShiftConfigSettings saving={saving} />
                     )}
 
-                    {activeSection === "sop" && user?.role === 'owner' && (
+                    {activeSection === "sop" && canAdmin && (
                         <SopSettings
                             settings={settings}
                             saving={saving}
@@ -505,7 +518,7 @@ export default function Settings() {
                             handleSaveSettings={handleSaveSettings}
                         />
                     )}
-                    {activeSection === "tax" && user?.role === 'owner' && (
+                    {activeSection === "tax" && canAdmin && (
                         <TaxSettings
                             settings={settings}
                             saving={saving}
@@ -531,7 +544,7 @@ export default function Settings() {
                             handleSaveSettings={handleSaveSettings}
                         />
                     )}
-                    {activeSection === "integrations" && user?.role === 'owner' && (
+                    {activeSection === "integrations" && canIntegrasi && (
                         <IntegrationSettings
                             settings={settings}
                             saving={saving}

@@ -1,6 +1,4 @@
 import { useState } from "react"
-import { useSelector } from "react-redux"
-import { RootState } from "../store"
 import type { CashBook } from "../types"
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card"
 import { Button } from "../components/ui/button"
@@ -10,12 +8,12 @@ import { Search, Plus, Loader2, Trash2, Pencil, Wallet, TrendingUp, Filter, Refr
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts"
 import { useCashBook } from "../hooks/useCashBook"
 import { useStockValuation } from "../hooks/useIngredients"
+import { useCan } from "../hooks/usePermissions"
 import { useToast } from "../hooks/use-toast"
 import { formatNumber } from "../lib/utils"
 import ExchangeCashModal from "../components/cash/ExchangeCashModal"
 
 export default function CashBookPage() {
-  const { user } = useSelector((state: RootState) => state.auth)
   const [search, setSearch] = useState("")
   const [startDate, setStartDate] = useState("")
   const [endDate, setEndDate] = useState("")
@@ -151,8 +149,13 @@ export default function CashBookPage() {
     }
   }
 
-  const canSync = user?.role === 'owner' || user?.role === 'manager'
-  const canDelete = user?.role === 'owner' || user?.role === 'manager'
+  // BUG-042: sinkron & hapus entri kas mengikuti modul "cash-book" (Manage),
+  // bukan role hardcode — agar perubahan matriks Hak Akses benar-benar berlaku.
+  // Sinkron & hapus entri kas mengikuti modul "cash-book" (Manage). Backend
+  // (RoleMiddleware) juga permission-aware, jadi UI dan API memakai sumber
+  // kebenaran yang sama: matriks Hak Akses.
+  const canSync = useCan("cash-book", 2)
+  const canDelete = useCan("cash-book", 2)
 
   return (
     <div className="space-y-6">

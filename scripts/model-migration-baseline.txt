@@ -1,0 +1,35 @@
+# =============================================================================
+# model-migration-baseline.txt — tabel legacy ber-BaseModel yang TIDAK dibuat
+# oleh scripts/migrations/*.sql.
+#
+# Tabel-tabel ini lahir saat AutoMigrate masih aktif di deploy awal. Sejak
+# AutoMigrate dimatikan di produksi (DB-01), setiap tabel BARU wajib punya
+# CREATE TABLE idempoten di scripts/migrations/ dengan kolom `deleted_at`.
+#
+# JANGAN menambah entri baru di sini kecuali benar-benar tabel legacy.
+# Format: satu nama tabel per baris.
+# =============================================================================
+
+cash_books
+cash_registers
+customer_feedbacks
+customers
+expenses
+ingredients
+loyalty_programs
+loyalty_redemptions
+loyalty_stamps
+order_items
+orders
+outlets
+processed_webhooks
+production_targets
+products
+psak_accounts
+psak_event_outboxes
+psak_journal_entries
+psak_journal_entry_items
+recipe_items
+settings
+stock_mutations
+users

@@ -12,7 +12,9 @@ import { useValuationReconciliation, useAdjustValuation } from "../../hooks/useI
 // buku besar. Alasan wajib diisi agar jejak audit jelas.
 export function StockReconciliationPanel() {
     const role = (useSelector((state: RootState) => state.auth.user?.role) || "").toLowerCase()
-    const isOwner = role === "owner"
+    // R3: koreksi saldo 1103 sengaja khusus owner (kebijakan akuntansi),
+    // bukan pengaturan modul — lihat docs/BUG_REGISTRY.md BUG-045.
+    const isOwner = role === "owner" // role-guard: koreksi 1103 hanya owner (kebijakan akuntansi)
     const { data, isLoading, isError, refetch, isFetching } = useValuationReconciliation()
     const adjust = useAdjustValuation()
     const [reason, setReason] = useState("")

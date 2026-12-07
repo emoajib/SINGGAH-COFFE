@@ -73,14 +73,15 @@ export default function Sidebar({ activeTab, setActiveTab, sidebarOpen, setSideb
     ]
 
     const filteredMenu = menuItems.filter(item => {
-        // PSAK Accounting: owner selalu penuh; manajer mengikuti modul RBAC
-        // (psak-coa/psak-journal/psak-reports), dengan kill switch setting.
+        // PSAK Accounting mengikuti matriks RBAC (psak-coa/psak-journal/
+        // psak-reports). `manager_accounting_access` adalah kill-switch lama
+        // yang HANYA membatasi manajer — bukan pengganti matriks.
         if (item.id === "psak-coa" || item.id === "psak-journal" || item.id === "psak-reports") {
-            if (role === "owner") return true
-            if (role !== "manager") return false
-            const lvl = perms?.modules?.[item.id] ?? 0
+            const lvl = perms?.modules?.[item.id]
             const killedBySetting = settings?.manager_accounting_access === "false" || (settings as any)?.manager_accounting_access === false
-            return lvl >= 1 && !killedBySetting
+            if (lvl === undefined) return item.roles.includes(role)
+            if (killedBySetting && perms?.role === "manager") return false // role-guard: kill switch setting manager_accounting_access
+            return lvl >= 1
         }
         const mod = (item as any).module || item.id
         if (perms && perms.modules && perms.modules[mod] !== undefined) {

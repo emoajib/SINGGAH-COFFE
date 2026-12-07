@@ -1,6 +1,4 @@
 import { useState } from "react"
-import { useSelector } from "react-redux"
-import { RootState } from "../store"
 import type { CashRegister } from "../types"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "../components/ui/card"
 import { Input } from "../components/ui/input"
@@ -10,6 +8,7 @@ import { Loader2, Pencil, Trash2, X } from "lucide-react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { CashRegisterService } from "../services/cashRegisterService"
 import { formatNumber } from "../lib/utils"
+import { useCan } from "../hooks/usePermissions"
 
 function formatDate(dateStr: string) {
     const date = new Date(dateStr)
@@ -20,11 +19,9 @@ function formatDate(dateStr: string) {
 }
 
 export default function CashRegister() {
-    const { user } = useSelector((state: RootState) => state.auth)
-    const role = (user?.role || "").toLowerCase().trim()
-    const isOwner = role === "owner"
-    const isManager = role === "manager"
-    const isCashier = role === "cashier"
+    // BUG-042: hak lihat/ubah kas mengikuti modul "cash-registers".
+    const canView = useCan("cash-registers", 1)
+    const canEdit = useCan("cash-registers", 2)
     const [cashierName, setCashierName] = useState("")
     const [dateFrom, setDateFrom] = useState("")
     const [dateTo, setDateTo] = useState("")
@@ -44,7 +41,7 @@ export default function CashRegister() {
                 limit: 100,
                 offset: 0,
             }),
-        enabled: isOwner || isManager || isCashier,
+        enabled: canView,
         refetchInterval: 30_000, // real-time: refresh otomatis setiap 30 detik
     })
 
@@ -187,7 +184,7 @@ export default function CashRegister() {
                                                 </td>
                                                 <td className="px-4 py-3 text-center">
                                                      {/* Hanya owner yang bisa edit/hapus; manager hanya bisa baca */}
-                                                     {isOwner ? (
+                                                     {canEdit ? (
                                                      <div className="flex items-center justify-center gap-2">
                                                          <button
                                                              onClick={() => handleEdit(r)}

@@ -48,9 +48,10 @@ function AppContent() {
     const auth = useSelector((state: RootState) => state.auth)
     const isAuthenticated = auth?.isAuthenticated || false
     const userRole = (auth?.user?.role || "").toLowerCase().trim()
-    const isCashier = userRole === "cashier"
-    const isManager = userRole === "manager"
-    const isOwner = userRole === "owner"
+    // isCashier/isManager hanya untuk aturan bisnis kas float & perpindahan
+    // awal; gating fitur WAJIB lewat matriks RBAC (perms.modules).
+    const isCashier = userRole === "cashier" // role-guard: aturan bisnis kas float
+    const isManager = userRole === "manager" // role-guard: aturan bisnis kas float
     const cashFloatPending = auth?.cashFloatPending !== false && !(auth?.openCashRegister)
     const { data: perms } = usePermissions()
 
@@ -73,8 +74,9 @@ function AppContent() {
         )
     }
 
-    // BUG-042: tab yang dulu hardcode owner-only kini mengikuti matriks RBAC
-    // (owner selalu penuh). Modul terkunci tetap tertutup karena level-nya 0.
+    // BUG-042: tab yang dulu hardcode owner-only kini mengikuti matriks RBAC.
+    // Owner selalu Manage di semua modul (kecuali dikunci), jadi tidak perlu
+    // shortcut `isOwner` — level modul sudah mewakili hak sebenarnya.
     const tabModules: Record<string, string> = {
         reports: "reports",
         bep: "bep",
@@ -84,16 +86,19 @@ function AppContent() {
         integration: "integration",
         backup: "backup",
         outlets: "outlets",
+        "loyalty-feedback": "loyalty",
+        "jadwal-shift": "jadwal-shift",
+        "stok-opname": "stok-opname",
+        "profit-sharing": "profit-sharing",
     }
-    // Tab yang boleh diakses manager & owner (bukan cashier)
-    // Bagi hasil: manajer mengikuti modul "profit-sharing-process" di RBAC.
-    const managerOnlyTabs: string[] = ["loyalty-feedback", "jadwal-shift", "stok-opname", "profit-sharing"]
 
     const canAccessTab = (tab: string): boolean => {
-        if (isOwner) return true
         const mod = tabModules[tab]
         if (!mod) return true
-        const lvl = perms?.modules?.[mod] ?? 0
+        const lvl = perms?.modules?.[mod]
+        // RBAC belum termuat → izinkan sementara agar tidak berkedip "Akses
+        // ditolak"; backend tetap menolak request tanpa izin.
+        if (lvl === undefined) return true
         return lvl >= 1
     }
 
@@ -101,8 +106,10 @@ function AppContent() {
         return <Login />
     }
 
-    const needsCashFloatForPos = (isCashier || isManager) && cashFloatPending
-    const needsGlobalCashFloat = isCashier && cashFloatPending
+    // Kas float adalah aturan bisnis (kasir & manajer wajib buka kas), bukan
+    // hak akses modul — jadi perbandingan role di sini sah.
+    const needsCashFloatForPos = (isCashier || isManager) && cashFloatPending // role-guard: aturan bisnis kas float
+    const needsGlobalCashFloat = isCashier && cashFloatPending // role-guard: aturan bisnis kas float
 
     if (activeTab === "pos") {
         return (
@@ -145,9 +152,7 @@ function AppContent() {
                 />
                 <main className="p-4 md:p-6 flex-1 overflow-y-auto">
                     {!canAccessTab(activeTab) ? (
-                        <div className="p-8 text-center text-gray-500">Akses ditolak: halaman ini hanya untuk pemilik.</div>
-                    ) : managerOnlyTabs.includes(activeTab) && !isOwner && !isManager ? (
-                        <div className="p-8 text-center text-gray-500">Akses ditolak: halaman ini hanya untuk manajer dan pemilik.</div>
+                        <div className="p-8 text-center text-gray-500">Akses ditolak: hubungi Pemilik untuk membuka modul ini di Hak Akses.</div>
                     ) : (
                         <>
                             {activeTab === "dashboard" && <DashboardHome setActiveTab={setActiveTab} />}

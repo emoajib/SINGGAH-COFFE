@@ -1,6 +1,4 @@
 import { useState, useEffect, useRef } from "react"
-import { useSelector } from "react-redux"
-import { RootState } from "../store"
 import type { ProductionTarget, RequirementResponse } from "../types"
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card"
 import { Button } from "../components/ui/button"
@@ -8,12 +6,13 @@ import { Input } from "../components/ui/input"
 import { Loader2, Save, ShoppingCart, Target, Info } from "lucide-react"
 import { RequirementService } from "../services/requirementService"
 import { useToast } from "../hooks/use-toast"
+import { useCan } from "../hooks/usePermissions"
 import { formatCurrency, formatNumber } from "../lib/utils"
 import { getDisplayPurchaseUnit } from "../components/products/IngredientsTable"
 
 export default function KebutuhanStok() {
-    const { user } = useSelector((state: RootState) => state.auth)
-    const canEdit = user?.role === 'owner' || user?.role === 'manager'
+    // BUG-042: hak ubah mengikuti modul "kebutuhan-stok" (Manage).
+    const canEdit = useCan("kebutuhan-stok", 2)
 
     const [targets, setTargets] = useState<ProductionTarget[]>([])
     const [requirements, setRequirements] = useState<RequirementResponse | null>(null)

@@ -55,7 +55,7 @@ export function AccountSettings({
                         </div>
                     </div>
                     <div className="p-3 bg-blue-50 border border-blue-100 rounded-md text-blue-700 text-sm">
-                        Peran: <span className="font-bold underline">{currentUser?.role === 'owner' ? 'Pemilik' : currentUser?.role}</span> (Terbatas)
+                        Peran: <span className="font-bold underline">{currentUser?.role === 'owner' ? 'Pemilik' : currentUser?.role /* role-guard: label tampilan peran */}</span> (Terbatas)
                     </div>
                 </CardContent>
                 <CardFooter className="justify-end border-t border-gray-100 p-4">

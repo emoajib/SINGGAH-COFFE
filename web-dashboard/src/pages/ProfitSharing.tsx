@@ -183,11 +183,13 @@ export default function ProfitSharing() {
   // bukan hardcode role. Owner selalu penuh; manajer hanya read-only bila
   // modul proses tidak diberikan "Kelola" oleh owner.
   const authUser = useSelector((state: RootState) => state.auth.user)
-  const userRole = (authUser?.role || "").toLowerCase().trim()
   const { data: perms } = usePermissions()
   const processLevel = perms?.modules?.["profit-sharing-process"] ?? 0
-  const canProcess = userRole === "owner" || processLevel >= 2
-  const readOnly = userRole !== "owner" && !canProcess
+  // BUG-042: proses bagi hasil (uang berpindah) hanya bila modul
+  // "profit-sharing-process" level Manage. Owner default Manage, jadi tidak
+  // perlu bypass role.
+  const canProcess = processLevel >= 2
+  const readOnly = !canProcess
   const userName = (authUser?.name || "").toLowerCase().trim()
   const {
     periods, isLoading,

@@ -1,0 +1,11 @@
+# =============================================================================
+# rbac-allowlist.txt — file yang seluruhnya dikecualikan dari guard RBAC.
+#
+# Hanya untuk file yang memang berisi katalog/konten per-role (bukan gating
+# akses). Format: path relatif terhadap web-dashboard/src, boleh memakai glob.
+# Setiap entri WAJIB punya alasan di baris komentar di atasnya.
+# =============================================================================
+
+# Pusat konten panduan/SOP; kategori ('owner'/'manager'/'cashier') adalah label
+# materi, bukan hak akses.
+pages/GuideCenter.tsx

@@ -23,4 +23,16 @@ else
     exit 1
 fi
 
+# Guard anti-regresi bug lama (RBAC hardcode, model vs migrasi, error ditelan).
+for guard in check-rbac-hardcode check-model-migration check-swallowed-errors; do
+    script="$REPO_DIR/scripts/$guard.sh"
+    if [ -f "$script" ]; then
+        echo "🔍 [pre-commit] $guard.sh"
+        bash "$script" || exit 1
+    else
+        echo "${RED}❌ Guard tidak ditemukan: $script${NC}"
+        exit 1
+    fi
+done
+
 echo "${GREEN}✅ Pre-commit lolos${NC}"

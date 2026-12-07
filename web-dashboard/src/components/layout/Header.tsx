@@ -76,7 +76,7 @@ export default function Header({ onMenuClick, onGuideClick, onNavigate }: Header
     }
 
     useEffect(() => {
-        if (user?.role === 'owner' && !user?.outlet_id) {
+        if (user?.role === 'owner' && !user?.outlet_id) { // role-guard: scoping data lintas-outlet khusus owner
             OutletsService.list().then(setOutlets).catch(() => {})
         }
     }, [user])
@@ -126,7 +126,7 @@ export default function Header({ onMenuClick, onGuideClick, onNavigate }: Header
                 <button onClick={onMenuClick} className="lg:hidden p-1.5 hover:bg-gray-100 rounded-md">
                     <Menu className="w-5 h-5 text-gray-600" />
                 </button>
-                {user?.role === 'owner' && !user?.outlet_id && outlets.length > 0 && (
+                {user?.role === 'owner' && !user?.outlet_id && outlets.length > 0 && ( // role-guard: scoping data lintas-outlet khusus owner
                     <select className="text-sm border rounded px-2 py-1" value={activeOutlet} onChange={(e) => {
                         const v = e.target.value
                         if (v) localStorage.setItem('active_outlet_id', v); else localStorage.removeItem('active_outlet_id')

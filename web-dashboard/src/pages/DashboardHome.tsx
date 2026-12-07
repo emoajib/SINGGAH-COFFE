@@ -10,8 +10,7 @@ import { useDashboard } from "../hooks/useDashboard"
 import { useSettings } from "../hooks/useSettings"
 import { Button } from "../components/ui/button"
 import { Dialog } from "../components/ui/dialog"
-import { useSelector } from "react-redux"
-import { RootState } from "../store"
+import { useCan } from "../hooks/usePermissions"
 import type { Ingredient, ProductSalesVolume } from "../types"
 
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
@@ -21,7 +20,8 @@ interface DashboardHomeProps {
 }
 
 export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
-    const { user } = useSelector((state: RootState) => state.auth)
+    // BUG-042: ekspor data & analisis menu mengikuti modul "reports", bukan role.
+    const canViewReports = useCan("reports", 1)
     const [lowStockItems, setLowStockItems] = useState<Ingredient[]>([])
     const [showLowStockDetails, setShowLowStockDetails] = useState(false)
 
@@ -698,7 +698,7 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
                     </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                    {user?.role === 'owner' && (
+                    {canViewReports && (
                         <>
                             <Button
                                 variant="outline"
@@ -831,7 +831,7 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
             </div>
 
             {/* Menu Engineering (BCG Matrix) Analysis for Owner & Manager */}
-            {(user?.role === 'owner' || user?.role === 'manager') && summary.product_sales && summary.product_sales.length > 0 && (
+            {canViewReports && summary.product_sales && summary.product_sales.length > 0 && (
                 <MenuEngineeringMatrix products={summary.product_sales} />
             )}
 

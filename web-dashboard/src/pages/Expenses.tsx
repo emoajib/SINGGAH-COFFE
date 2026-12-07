@@ -8,6 +8,7 @@ import { Input } from "../components/ui/input"
 import { Dialog } from "../components/ui/dialog"
 import { Search, Plus, Loader2, Trash2, Receipt, Pencil, ClipboardList, Edit3, Banknote, CreditCard, Clock, Filter, Flame, TrendingUp, CalendarDays, PieChart, BarChart3, Printer, Download, ChevronDown, ChevronUp } from "lucide-react"
 import { useExpenses, useExpenseSummary, useCreateExpense, useUpdateExpense, useDeleteExpense } from "../hooks/useExpenses"
+import { useCan } from "../hooks/usePermissions"
 import { useToast } from "../hooks/use-toast"
 import { formatNumber } from "../lib/utils"
 
@@ -119,9 +120,9 @@ export default function Expenses() {
     const [categoryFilter, setCategoryFilter] = useState("")
     const [paymentMethodFilter, setPaymentMethodFilter] = useState("")
 
-    // Auth Check
+    // Auth Check — BUG-042: hak ubah mengikuti modul "expenses" (Manage).
     const { user } = useSelector((state: RootState) => state.auth)
-    const canEdit = user?.role === 'owner' || user?.role === 'manager'
+    const canEdit = useCan("expenses", 2)
 
     // Modals & Mode
     const [isModalOpen, setIsModalOpen] = useState(false)

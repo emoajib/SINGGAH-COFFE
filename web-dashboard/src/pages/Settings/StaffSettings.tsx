@@ -54,7 +54,7 @@ export function StaffSettings({
                                         <td className="px-4 py-3 font-medium">{staff.name}</td>
                                         <td className="px-4 py-3 text-gray-500">{staff.email}</td>
                                         <td className="px-4 py-3">
-                                            <Badge variant={staff.role === 'owner' ? 'success' : staff.role === 'manager' ? 'secondary' : 'outline'}>
+                                            <Badge variant={staff.role === 'owner' ? 'success' : staff.role === 'manager' ? 'secondary' : 'outline'}>{/* role-guard: warna badge berdasarkan role data staff */}
                                                 {staff.role}
                                             </Badge>
                                         </td>

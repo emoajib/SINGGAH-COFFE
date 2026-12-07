@@ -96,7 +96,7 @@ BACKUP_OK=true
 [ -d "$PROJ_DIR/uploads" ] && [ ! -d "$BACKUP_DIR/uploads" ] && echo "❌ ERROR: Uploads backup missing! Aborting." && BACKUP_OK=false
 DB_URL_CHECK=$(grep DATABASE_URL "$PROJ_DIR/backend/.env" 2>/dev/null | head -1 | cut -d'=' -f2- || echo "")
 if [ -n "$DB_URL_CHECK" ]; then
-    if [ ! -f "$BACKUP_DIR/database.sql" ] || ! grep -q "CREATE TABLE" "$BACKUP_DIR/database.sql" 2>/dev/null; then
+    if [ ! -f "$BACKUP_DIR/database.sql" ] || ! grep -q "CREATE TABLE" "$BACKUP_DIR/database.sql"; then
         echo "❌ ERROR: Database backup invalid! Aborting deploy — perbaiki kredensial mysqldump dulu."
         BACKUP_OK=false
     fi
@@ -182,8 +182,10 @@ fi
 
 if [ "$_run_migrations" = true ] && [ -d "$PROJ_DIR/scripts/migrations" ]; then
     _any=false
-    # Jalankan semua .sql di scripts/migrations/ secara berurutan (sort alphabetical = kronologis)
-    for sql_file in $(ls "$PROJ_DIR/scripts/migrations/"*.sql 2>/dev/null | sort); do
+    # Jalankan semua .sql di scripts/migrations/ secara berurutan (sort alphabetical = kronologis).
+    # find dipakai (bukan `ls ... 2>/dev/null`) agar kegagalan akses direktori tidak
+    # tertelan diam-diam.
+    while IFS= read -r sql_file; do
         sql_name=$(basename "$sql_file")
         if grep -qxF "$sql_name" "$MIGRATION_TRACKER" 2>/dev/null; then
             echo "   ⏭️  $sql_name (already applied — skip)"
@@ -202,7 +204,7 @@ if [ "$_run_migrations" = true ] && [ -d "$PROJ_DIR/scripts/migrations" ]; then
                 _any=true
             fi
         fi
-    done
+    done < <(find "$PROJ_DIR/scripts/migrations" -maxdepth 1 -type f -name '*.sql' -print | sort)
     if [ "$_any" = false ]; then
         echo "   ✅ No new migrations to apply"
     fi
