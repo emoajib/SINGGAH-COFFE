@@ -107,9 +107,90 @@ if [ "$BACKUP_OK" = false ]; then
 fi
 echo "   ✅ Backup verified"
 
-# 3. STOP BACKEND GRACEFULLY
+# 3. DOWNLOAD & STAGE RELEASE (SEBELUM STOP BACKEND!)
+# Pastikan download + ekstraksi sukses dulu di .deploy_staging sebelum menghentikan
+# backend produksi. Bila download putus (mis. curl 56 Connection reset by peer),
+# backend lama tetap hidup (zero downtime).
+# Vetted by AI - Manual Review Required by Senior Engineer/Manager
+download_release() {
+    local url="$1"
+    local dest="$2"
+    local attempt=1
+    local rc=0
+    local curl_http_flag="--http1.1"
+
+    rm -f "$dest"
+    while [ "$attempt" -le 3 ]; do
+        if [ "$attempt" -gt 1 ]; then
+            echo "   ↻ Percobaan download ke-$attempt..."
+            sleep 3
+        fi
+        rm -f "$dest"
+        if [ -n "$curl_http_flag" ]; then
+            curl -fSL "$curl_http_flag" --connect-timeout 20 --max-time 300 -o "$dest" "$url"
+            rc=$?
+            if [ "$rc" -eq 2 ]; then
+                # curl versi sangat lama tidak mengenal --http1.1; fallback tanpa flag
+                curl_http_flag=""
+                curl -fSL --connect-timeout 20 --max-time 300 -o "$dest" "$url"
+                rc=$?
+            fi
+        else
+            curl -fSL --connect-timeout 20 --max-time 300 -o "$dest" "$url"
+            rc=$?
+        fi
+        if [ "$rc" -eq 0 ] && [ -s "$dest" ]; then
+            return 0
+        fi
+        attempt=$((attempt + 1))
+    done
+
+    rm -f "$dest"
+    if command -v wget &>/dev/null; then
+        echo "   ⚠️  curl gagal (exit $rc) — mencoba fallback via wget..."
+        if wget --tries=3 --timeout=30 -O "$dest" "$url" && [ -s "$dest" ]; then
+            return 0
+        fi
+        rm -f "$dest"
+    fi
+    return 1
+}
+
 echo ""
-echo "🔄 Step 3: Stopping backend gracefully..."
+echo "📤 Step 3: Downloading & staging new release..."
+cd "$PROJ_DIR"
+# SELALU unduh ulang dari releases/latest (non-prerelease). Jangan memakai
+# deploy.tar.gz lama: artefak basi pernah membuat server menjalankan build lama
+# tanpa error. Bila unduhan gagal, file lokal dipakai sebagai fallback terakhir.
+echo "   Downloading deploy.tar.gz from GitHub (latest release)..."
+if download_release "https://github.com/$GITHUB_REPO/releases/latest/download/deploy.tar.gz" "deploy.tar.gz.new"; then
+    mv deploy.tar.gz.new deploy.tar.gz
+    echo "   ✅ Downloaded latest release ($(du -h deploy.tar.gz | cut -f1))"
+else
+    rm -f deploy.tar.gz.new
+    echo "   ⚠️  Download gagal — memakai deploy.tar.gz lokal bila ada"
+fi
+if [ ! -f deploy.tar.gz ] || [ ! -s deploy.tar.gz ]; then
+    echo "   ❌ deploy.tar.gz not found or empty — aborting (backend lama tetap jalan)"
+    exit 1
+fi
+
+# Ekstrak ke staging, JANGAN langsung menimpa direktori proyek. Bash membaca
+# file skrip secara bertahap; bila update-webhosting.sh tertimpa di tengah
+# eksekusi, isi baru pada offset lama bisa ikut dieksekusi dan memunculkan
+# error membingungkan (mis. "/dev/fd/63: No such file or directory").
+STAGE_DIR="$PROJ_DIR/.deploy_staging"
+rm -rf "$STAGE_DIR"
+mkdir -p "$STAGE_DIR"
+if ! tar -xzf deploy.tar.gz -C "$STAGE_DIR"; then
+    echo "   ❌ Ekstraksi deploy.tar.gz GAGAL — deploy dihentikan (backend lama tetap jalan)."
+    rm -rf "$STAGE_DIR"
+    exit 1
+fi
+
+# 4. STOP BACKEND GRACEFULLY (hanya setelah staging sukses!)
+echo ""
+echo "🔄 Step 4: Stopping backend gracefully..."
 for f in "$PROJ_DIR/backend/backend.pid" "$PROJ_DIR/backend.pid" "$PROJ_DIR/start.sh.pid" "$PROJ_DIR/backend/start.sh.pid"; do
     if [ -f "$f" ]; then
         OLD_PID=$(cat "$f" 2>/dev/null)
@@ -126,53 +207,23 @@ if command -v ss &>/dev/null; then
 fi
 echo "   ✅ Backend stopped"
 
-# 4. DOWNLOAD & DEPLOY NEW FILES
+# 4a. APPLY STAGED FILES
 echo ""
-echo "📤 Step 4: Deploying new files..."
-cd "$PROJ_DIR"
-# SELALU unduh ulang dari releases/latest (non-prerelease). Jangan memakai
-# deploy.tar.gz lama: artefak basi pernah membuat server menjalankan build lama
-# tanpa error. Bila unduhan gagal, file lokal dipakai sebagai fallback terakhir.
-echo "   Downloading deploy.tar.gz from GitHub (latest release)..."
-if curl -fsSL --max-time 120 -o deploy.tar.gz.new \
-    "https://github.com/$GITHUB_REPO/releases/latest/download/deploy.tar.gz"; then
-    mv deploy.tar.gz.new deploy.tar.gz
-    echo "   ✅ Downloaded latest release ($(du -h deploy.tar.gz | cut -f1))"
-else
-    rm -f deploy.tar.gz.new
-    echo "   ⚠️  Download gagal — memakai deploy.tar.gz lokal bila ada"
+echo "📦 Step 4a: Installing staged files..."
+# CRITICAL: rm old binary before extraction/copy (per AGENTS.md)
+rm -f "$PROJ_DIR/backend/$BACKEND_BIN"
+rm -f "$PROJ_DIR/backend/main"
+# Skrip deploy dipasang paling akhir (lihat Step 12) agar proses yang sedang
+# berjalan tidak pernah mengeksekusi isi file yang berubah di tengah jalan.
+_SELF_PENDING=""
+if [ -f "$STAGE_DIR/update-webhosting.sh" ]; then
+    mv "$STAGE_DIR/update-webhosting.sh" "$PROJ_DIR/update-webhosting.sh.new"
+    _SELF_PENDING="$PROJ_DIR/update-webhosting.sh.new"
 fi
-if [ -f deploy.tar.gz ] && [ -s deploy.tar.gz ]; then
-    # CRITICAL: rm old binary before extraction (per AGENTS.md)
-    rm -f "$PROJ_DIR/backend/$BACKEND_BIN"
-    rm -f "$PROJ_DIR/backend/main"
-    # Ekstrak ke staging, JANGAN langsung menimpa direktori proyek. Bash membaca
-    # file skrip secara bertahap; bila update-webhosting.sh tertimpa di tengah
-    # eksekusi, isi baru pada offset lama bisa ikut dieksekusi dan memunculkan
-    # error membingungkan (mis. "/dev/fd/63: No such file or directory").
-    STAGE_DIR="$PROJ_DIR/.deploy_staging"
-    rm -rf "$STAGE_DIR"
-    mkdir -p "$STAGE_DIR"
-    if ! tar -xzf deploy.tar.gz -C "$STAGE_DIR"; then
-        echo "   ❌ Ekstraksi deploy.tar.gz GAGAL — deploy dihentikan (backend lama tetap jalan)."
-        rm -rf "$STAGE_DIR"
-        exit 1
-    fi
-    rm -f deploy.tar.gz
-    # Skrip deploy dipasang paling akhir (lihat Step 12) agar proses yang sedang
-    # berjalan tidak pernah mengeksekusi isi file yang berubah di tengah jalan.
-    _SELF_PENDING=""
-    if [ -f "$STAGE_DIR/update-webhosting.sh" ]; then
-        mv "$STAGE_DIR/update-webhosting.sh" "$PROJ_DIR/update-webhosting.sh.new"
-        _SELF_PENDING="$PROJ_DIR/update-webhosting.sh.new"
-    fi
-    cp -a "$STAGE_DIR"/. "$PROJ_DIR"/ 2>/dev/null || cp -R "$STAGE_DIR"/. "$PROJ_DIR"/
-    rm -rf "$STAGE_DIR"
-    echo "   ✅ deploy.tar.gz extracted"
-else
-    echo "   ❌ deploy.tar.gz not found or empty — aborting"
-    exit 1
-fi
+cp -a "$STAGE_DIR"/. "$PROJ_DIR"/ 2>/dev/null || cp -R "$STAGE_DIR"/. "$PROJ_DIR"/
+rm -f deploy.tar.gz
+rm -rf "$STAGE_DIR"
+echo "   ✅ deploy.tar.gz extracted"
 
 # 4b. JALANKAN SQL MIGRATIONS (file baru di deploy/sql/ yang belum dijalankan)
 echo ""
