@@ -19,7 +19,8 @@ Wajib diperbarui setiap kali menyelesaikan satu item (fix/feature) sebelum commi
 | 1 | Akurasi Keuangan & Cash Flow (dashboard, PSAK date filter, settings allowlist, order_time) | Done (menunggu deploy) | `9938109`, `f4ffbc7`, `2ddc809`, `db4644c` | ✅ |
 | 2 | Integritas Bagi Hasil & Kasbon (partial settlement, filter beban, PSAK cashbon/mark-paid) | Done (menunggu deploy) | `8efd71d`, `9293a06`, `d747ec3` | ⏳ |
 | 3 | Keselarasan Operasional (public menu, tax/service PSAK, shift close, loyalty, stock opname) | Done (menunggu deploy) | `149064e`, `e52dc92`, `ab2ae4c`, `289af50`, `6140f17` | ⏳ |
-| 4 | Laporan "Sumber Dana Cash & QRIS" (agregasi Buku Kas + margin + aset persediaan, ekspor XLSX/PDF) | Done (menunggu deploy) | `-` | ⏳ |
+| 4 | Laporan "Sumber Dana Cash & QRIS" (agregasi Buku Kas + margin + aset persediaan, ekspor XLSX/PDF) | Done (deploy 09:12) | `2310935` | ✅ |
+| 5 | BUG-047 fix loop migrasi shared hosting + P2 saldo "Lainnya" + P3 neraca ringkas dashboard | Done (menunggu deploy) | `-` | ⏳ |
 
 ---
 
@@ -377,3 +378,34 @@ bahan baku sebagai referensi.
 - Tidak ada role hardcode: UI memakai `useCan("reports", 1)` untuk tombol PDF; tabel tetap mengikuti
   modul `cash-book`.
 - Tidak ada `2>/dev/null` atau goroutine baru; 4 query agregat per permintaan (aman shared hosting).
+
+---
+
+## 2026-12-07 (lanjutan) — BUG-047, P2, P3
+
+### BUG-047 — Deploy bisa melewati migrasi tanpa peringatan (Kritis)
+**Gejala.** Log deploy 09:12 memuat:
+```
+update-webhosting.sh: line 218: /dev/fd/63: No such file or directory
+   ✅ No new migrations to apply
+```
+**Sebab.** Loop migrasi memakai process substitution `done < <(find ...)`. Di shared hosting
+rumahweb `/dev/fd` tidak tersedia, sehingga process substitution gagal, loop tidak berjalan,
+dan skrip tetap mencetak "No new migrations to apply". Migrasi SQL baru akan **dilewati diam-diam**.
+**Perbaikan.** Daftar file ditulis ke file sementara (`find > $MIG_LIST`, lalu `sort -o`), dibaca
+dengan `done < "$MIG_LIST"`. Kegagalan `find` kini **menghentikan deploy** (`exit 1`) agar tidak
+pernah ada klaim "no migrations" saat daftar gagal dibaca. Guard `check-swallowed-errors.sh`
+diperluas: menolak process substitution di `update-webhosting.sh` dan `backend/start.sh`.
+
+### P2 — Kartu "Saldo Lainnya" terpisah (Buku Kas)
+Kartu baru menampilkan saldo metode selain Cash/QRIS–Bank (e-wallet, dll.) beserta masuk/keluar,
+sehingga `Cash + QRIS–Bank + Lainnya = Total Saldo Kas`. Grid kartu menjadi 5 kolom di layar lebar.
+
+### P3 — Neraca ringkas di Dashboard
+Tiga kartu baru: **Aset Persediaan Bahan Baku** (gudang/kedai, ditandai *aset bukan kas*),
+**Laba Kotor**, dan **Laba Bersih** (dengan tautan ke Buku Kas). Nilai persediaan hanya diminta
+bila role punya modul `psak-reports` (`useStockValuation(enabled)`), jadi kasir tidak memicu 403
+berulang.
+
+### Guardrail baru
+- `check-swallowed-errors.sh` sekarang juga memeriksa portabilitas skrip server.

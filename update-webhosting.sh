@@ -183,9 +183,24 @@ fi
 if [ "$_run_migrations" = true ] && [ -d "$PROJ_DIR/scripts/migrations" ]; then
     _any=false
     # Jalankan semua .sql di scripts/migrations/ secara berurutan (sort alphabetical = kronologis).
-    # find dipakai (bukan `ls ... 2>/dev/null`) agar kegagalan akses direktori tidak
-    # tertelan diam-diam.
+    # Daftar file ditulis ke file sementara, BUKAN process substitution.
+    # Di sebagian shared hosting /dev/fd tidak tersedia sehingga process substitution
+    # gagal ("/dev/fd/63: No such file or directory") dan loop tidak pernah berjalan —
+    # migrasi baru ikut terlewat padahal skrip melaporkan "No new migrations to apply".
+    MIG_LIST=$(mktemp 2>/dev/null || echo "/tmp/singgah_miglist.$$") # stderr-ok: fallback bila mktemp tidak tersedia
+    MIG_LIST_ERR="${MIG_LIST}.err"
+    if ! find "$PROJ_DIR/scripts/migrations" -maxdepth 1 -type f -name '*.sql' -print > "$MIG_LIST" 2>"$MIG_LIST_ERR"; then
+        echo "   ❌ Gagal membaca daftar migrasi — deploy DIHENTIKAN agar migrasi tidak terlewat:"
+        head -5 "$MIG_LIST_ERR" | sed 's/^/      /'
+        rm -f "$MIG_LIST" "$MIG_LIST_ERR"
+        exit 1
+    fi
+    sort -o "$MIG_LIST" "$MIG_LIST"
+    if [ ! -s "$MIG_LIST" ]; then
+        echo "   ℹ️  Tidak ada file .sql di scripts/migrations/"
+    fi
     while IFS= read -r sql_file; do
+        [ -z "$sql_file" ] && continue
         sql_name=$(basename "$sql_file")
         if grep -qxF "$sql_name" "$MIGRATION_TRACKER" 2>/dev/null; then
             echo "   ⏭️  $sql_name (already applied — skip)"
@@ -204,7 +219,8 @@ if [ "$_run_migrations" = true ] && [ -d "$PROJ_DIR/scripts/migrations" ]; then
                 _any=true
             fi
         fi
-    done < <(find "$PROJ_DIR/scripts/migrations" -maxdepth 1 -type f -name '*.sql' -print | sort)
+    done < "$MIG_LIST"
+    rm -f "$MIG_LIST" "$MIG_LIST_ERR"
     if [ "$_any" = false ]; then
         echo "   ✅ No new migrations to apply"
     fi

@@ -70,6 +70,11 @@ export default function CashBookPage() {
   const expenseQris = items.filter(i => i.type === 'expense' && (i.method === 'QRIS' || i.method === 'Transfer')).reduce((s, i) => s + i.amount, 0)
   const saldoQris = incomeQris - expenseQris
 
+  // Metode "Lainnya" (e-wallet, dll.) dipisah agar tidak mengaburkan Cash/QRIS.
+  const incomeLainnya = items.filter(i => i.type === 'income' && i.method === 'Lainnya').reduce((s, i) => s + i.amount, 0)
+  const expenseLainnya = items.filter(i => i.type === 'expense' && i.method === 'Lainnya').reduce((s, i) => s + i.amount, 0)
+  const saldoLainnya = incomeLainnya - expenseLainnya
+
   const totalSaldo = totalIncome - totalExpense
 
   // Ringkasan per kategori (R5)
@@ -330,7 +335,7 @@ export default function CashBookPage() {
       </Card>
 
       {/* Saldo & Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         {/* Saldo Tunai (Cash) */}
         <Card className="border-none shadow-sm bg-gradient-to-br from-emerald-50 to-teal-50 border-l-4 border-emerald-500">
           <CardHeader className="flex flex-row items-center justify-between pb-1">
@@ -358,6 +363,24 @@ export default function CashBookPage() {
               <span>Masuk: Rp {formatNumber(incomeQris)}</span>
               <span>Keluar: Rp {formatNumber(expenseQris)}</span>
             </div>
+          </CardContent>
+        </Card>
+
+        {/* Saldo Lainnya (metode selain Cash/QRIS/Transfer) */}
+        <Card className="border-none shadow-sm bg-gradient-to-br from-slate-50 to-slate-100 border-l-4 border-slate-500">
+          <CardHeader className="flex flex-row items-center justify-between pb-1">
+            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-700">Saldo Lainnya</CardTitle>
+            <ArrowLeftRight className="w-4 h-4 text-slate-600" />
+          </CardHeader>
+          <CardContent>
+            <div className={`text-2xl font-bold tabular-nums ${saldoLainnya >= 0 ? 'text-slate-900' : 'text-red-700'}`}>
+              Rp {formatNumber(saldoLainnya)}
+            </div>
+            <div className="text-[11px] text-slate-600 mt-1 flex flex-col gap-0.5">
+              <span>Masuk: Rp {formatNumber(incomeLainnya)}</span>
+              <span>Keluar: Rp {formatNumber(expenseLainnya)}</span>
+            </div>
+            <p className="text-[10px] text-slate-500 mt-1">Metode selain Cash / QRIS–Bank</p>
           </CardContent>
         </Card>
 

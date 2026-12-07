@@ -4,13 +4,14 @@ import { TopSellingItems } from "../components/dashboard/TopSellingItems"
 import { MenuEngineeringMatrix } from "../components/dashboard/MenuEngineeringMatrix"
 import { useEffect, useState } from "react"
 import { InventoryService } from "../services/inventoryService"
-import { AlertTriangle, Loader2, ShoppingCart, Download, FileText, FileSpreadsheet, Calendar } from "lucide-react"
+import { AlertTriangle, Loader2, ShoppingCart, Download, FileText, FileSpreadsheet, Calendar, Package, TrendingUp, Wallet } from "lucide-react"
 import { getImageUrl, formatCurrency } from "../lib/utils"
 import { useDashboard } from "../hooks/useDashboard"
 import { useSettings } from "../hooks/useSettings"
 import { Button } from "../components/ui/button"
 import { Dialog } from "../components/ui/dialog"
 import { useCan } from "../hooks/usePermissions"
+import { useStockValuation } from "../hooks/useIngredients"
 import type { Ingredient, ProductSalesVolume } from "../types"
 
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
@@ -22,6 +23,11 @@ interface DashboardHomeProps {
 export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
     // BUG-042: ekspor data & analisis menu mengikuti modul "reports", bukan role.
     const canViewReports = useCan("reports", 1)
+    // Nilai persediaan = modul akuntansi (psak-reports); jangan panggil API bila
+    // role tidak berhak agar tidak menghasilkan 403 berulang di dashboard.
+    const canViewValuation = useCan("psak-reports", 1)
+    const { data: stockValuation, isError: valuationError } = useStockValuation(canViewValuation)
+    const showValuation = canViewValuation && !valuationError
     const [lowStockItems, setLowStockItems] = useState<Ingredient[]>([])
     const [showLowStockDetails, setShowLowStockDetails] = useState(false)
 
@@ -810,6 +816,76 @@ export default function DashboardHome({ setActiveTab }: DashboardHomeProps) {
                     </CardContent>
                 </Card>
             </div>
+
+            {/* Neraca Ringkas — aset persediaan (referensi) + laba. Saldo kas ada di Buku Kas. */}
+            {canViewReports && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {showValuation && (
+                        <Card className="border-l-4 border-amber-500 bg-gradient-to-br from-amber-50 to-orange-50">
+                            <CardHeader className="flex flex-row items-center justify-between pb-2">
+                                <CardTitle className="text-sm font-semibold text-amber-900">Aset Persediaan Bahan Baku</CardTitle>
+                                <Package className="w-4 h-4 text-amber-600" />
+                            </CardHeader>
+                            <CardContent>
+                                <div className="text-2xl font-bold text-amber-900 tabular-nums">
+                                    {formatCurrency(stockValuation?.total_value || 0)}
+                                </div>
+                                <div className="text-[11px] text-amber-800 mt-1 flex flex-col gap-0.5">
+                                    <span>Gudang: {formatCurrency(stockValuation?.warehouse_value || 0)}</span>
+                                    <span>Kedai: {formatCurrency(stockValuation?.kedai_value || 0)}</span>
+                                </div>
+                                <p className="text-[11px] text-amber-700 mt-2">
+                                    Aset, <strong>bukan</strong> saldo kas. Bahan menjadi beban (HPP) saat terjual.
+                                </p>
+                                <Button variant="link" size="sm" className="px-0 h-auto text-[11px] text-amber-800" onClick={() => setActiveTab('products')}>
+                                    Lihat detail persediaan →
+                                </Button>
+                            </CardContent>
+                        </Card>
+                    )}
+
+                    <Card className="border-l-4 border-emerald-500">
+                        <CardHeader className="flex flex-row items-center justify-between pb-2">
+                            <CardTitle className="text-sm font-semibold text-gray-600">
+                                {dateFilterStart || dateFilterEnd ? "Laba Kotor (Periode)" : "Laba Kotor Hari Ini"}
+                            </CardTitle>
+                            <TrendingUp className="w-4 h-4 text-emerald-600" />
+                        </CardHeader>
+                        <CardContent>
+                            <div className="text-2xl font-bold tabular-nums text-emerald-900">
+                                {statsLoading
+                                    ? <Loader2 className="w-6 h-6 animate-spin text-gray-300" />
+                                    : formatCurrency((summary.total_sales || 0) - (summary.total_cogs || 0))}
+                            </div>
+                            <p className="text-[11px] text-gray-500 mt-1">
+                                Penjualan − HPP (modal bahan terpakai)
+                            </p>
+                        </CardContent>
+                    </Card>
+
+                    <Card className="border-l-4 border-blue-500">
+                        <CardHeader className="flex flex-row items-center justify-between pb-2">
+                            <CardTitle className="text-sm font-semibold text-gray-600">
+                                {dateFilterStart || dateFilterEnd ? "Laba Bersih (Periode)" : "Laba Bersih Hari Ini"}
+                            </CardTitle>
+                            <Wallet className="w-4 h-4 text-blue-600" />
+                        </CardHeader>
+                        <CardContent>
+                            <div className={`text-2xl font-bold tabular-nums ${(summary.net_profit || 0) >= 0 ? "text-blue-900" : "text-red-700"}`}>
+                                {statsLoading
+                                    ? <Loader2 className="w-6 h-6 animate-spin text-gray-300" />
+                                    : formatCurrency(summary.net_profit || 0)}
+                            </div>
+                            <p className="text-[11px] text-gray-500 mt-1">
+                                Setelah beban operasional. Saldo kas &amp; rincian sumber dana ada di Buku Kas.
+                            </p>
+                            <Button variant="link" size="sm" className="px-0 h-auto text-[11px] text-blue-700" onClick={() => setActiveTab('cash-book')}>
+                                Buka Buku Kas →
+                            </Button>
+                        </CardContent>
+                    </Card>
+                </div>
+            )}
 
             {/* Charts Section */}
             {/* Vetted by AI - Manual Review Required by Senior Engineer/Manager */}

@@ -63,13 +63,48 @@ for f in "${TARGETS[@]}"; do
 done
 
 echo ""
-if [ "$violations" -gt 0 ]; then
-  echo "RESULT: GAGAL — $violations baris menelan stderr pada operasi kritis (dari $checked kandidat)."
-  echo ""
-  echo "Perbaiki: tangkap stderr ke variabel dan tampilkan saat gagal, contoh:"
-  echo "   out=\$(mysql ... < \"\$sql\" 2>&1) || { echo \"FAILED: \$out\"; exit 1; }"
-  echo "Jika probe memang opsional, tambahkan komentar: # stderr-ok: <alasan>"
+# ---------------------------------------------------------------------------
+# Guard portabilitas: process substitution `< <(...)` TIDAK boleh dipakai di
+# skrip yang berjalan di server shared hosting. Di rumahweb `/dev/fd` tidak
+# tersedia sehingga loop tidak pernah berjalan:
+#   update-webhosting.sh: line 218: /dev/fd/63: No such file or directory
+#   ✅ No new migrations to apply   ← padahal migrasi baru ada
+# Ganti dengan file sementara (`mktemp`) atau pipe biasa.
+# ---------------------------------------------------------------------------
+SERVER_TARGETS=("$ROOT/update-webhosting.sh" "$ROOT/backend/start.sh")
+ps_violations=0
+for f in "${SERVER_TARGETS[@]}"; do
+  [ -f "$f" ] || continue
+  rel="${f#"$ROOT"/}"
+  while IFS= read -r hit; do
+    [ -z "$hit" ] && continue
+    lineno="${hit%%:*}"
+    content="${hit#*:}"
+    echo "$content" | grep -q "posix-ok:" && continue
+    prev=$((lineno - 1))
+    if [ "$prev" -ge 1 ] && sed -n "${prev}p" "$f" | grep -q "posix-ok:"; then
+      continue
+    fi
+    echo "   [VIOLATION] $rel:$lineno (process substitution — /dev/fd tidak ada di server)"
+    echo "      $(echo "$content" | xargs)"
+    ps_violations=$((ps_violations + 1))
+  done < <(grep -nE '<[[:space:]]*\(' "$f" 2>/dev/null || true)
+done
+
+echo ""
+if [ "$violations" -gt 0 ] || [ "$ps_violations" -gt 0 ]; then
+  if [ "$ps_violations" -gt 0 ]; then
+    echo "RESULT: GAGAL — $ps_violations baris memakai process substitution di skrip server (dari ${#SERVER_TARGETS[@]} file)."
+    echo "Perbaiki: tulis daftar ke file sementara lalu baca dengan 'done < \"\$file\"'."
+  fi
+  if [ "$violations" -gt 0 ]; then
+    echo "RESULT: GAGAL — $violations baris menelan stderr pada operasi kritis (dari $checked kandidat)."
+    echo ""
+    echo "Perbaiki: tangkap stderr ke variabel dan tampilkan saat gagal, contoh:"
+    echo "   out=\$(mysql ... < \"\$sql\" 2>&1) || { echo \"FAILED: \$out\"; exit 1; }"
+    echo "Jika probe memang opsional, tambahkan komentar: # stderr-ok: <alasan>"
+  fi
   exit 1
 fi
 
-echo "RESULT: OK — tidak ada stderr operasi kritis yang ditelan (kandidat: $checked)."
+echo "RESULT: OK — tidak ada stderr operasi kritis yang ditelan (kandidat: $checked) dan tidak ada process substitution di skrip server."

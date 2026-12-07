@@ -11,11 +11,12 @@ export function useIngredients() {
   })
 }
 
-export function useStockValuation() {
+export function useStockValuation(enabled: boolean = true) {
   return useQuery({
     queryKey: ['stock-valuation'],
     queryFn: () => InventoryService.getValuation(),
     staleTime: 30 * 1000,
+    enabled,
   })
 }
 
