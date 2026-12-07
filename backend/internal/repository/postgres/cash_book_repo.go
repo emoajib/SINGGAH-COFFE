@@ -335,13 +335,21 @@ func (r *cashBookRepository) SumBySource(start, end string, outletID ...uint) ([
 		COALESCE(NULLIF(TRIM(category), ''), 'Lainnya') AS category,
 		CASE WHEN reference LIKE 'order:%' THEN 1 ELSE 0 END AS is_sales,
 		COALESCE(SUM(CASE WHEN DATE(date) >= ? AND DATE(date) <= ? THEN amount ELSE 0 END), 0) AS period_amount,
-		COALESCE(SUM(CASE WHEN DATE(date) < ? THEN amount ELSE 0 END), 0) AS opening_amount`
+		COALESCE(SUM(CASE WHEN DATE(date) < DATE(?) THEN amount ELSE 0 END), 0) AS opening_amount`
 
+	// Inisialisasi tx sebelum if-else
 	tx := r.db.Table("cash_books").
 		Select(selectQ, start, end, start).
 		Where("deleted_at IS NULL").
 		Where("DATE(date) <= ?", end).
 		Group("method, type, category, is_sales")
+
+    // Handling outletID = 0 (semua outlet): jangan filter outlet
+    if len(outletID) == 0 || outletID[0] == 0 {
+        // tidak melakukan scopeOutlet, tampilkan semua outlet
+    } else {
+        tx = scopeOutlet(tx, "cash_books", outletID...)
+    }
 	tx = scopeOutlet(tx, "cash_books", outletID...)
 
 	var rows []entity.CashSourceRow

@@ -8,6 +8,7 @@ WEB_DIR="$HOME/public_html"
 BACKUP_DIR="$HOME/backups/$(date +%Y%m%d_%H%M%S)"
 BACKEND_BIN="singgah-backend"
 GITHUB_REPO="emoajib/SINGGAH-COFFE"
+_SELF_PENDING=""   # diisi Step 4 bila deploy.tar.gz membawa update-webhosting.sh baru
 
 echo "=========================================="
 echo "  Singgah POS — Safe Update Webhosting"
@@ -145,8 +146,28 @@ if [ -f deploy.tar.gz ] && [ -s deploy.tar.gz ]; then
     # CRITICAL: rm old binary before extraction (per AGENTS.md)
     rm -f "$PROJ_DIR/backend/$BACKEND_BIN"
     rm -f "$PROJ_DIR/backend/main"
-    tar -xzf deploy.tar.gz
+    # Ekstrak ke staging, JANGAN langsung menimpa direktori proyek. Bash membaca
+    # file skrip secara bertahap; bila update-webhosting.sh tertimpa di tengah
+    # eksekusi, isi baru pada offset lama bisa ikut dieksekusi dan memunculkan
+    # error membingungkan (mis. "/dev/fd/63: No such file or directory").
+    STAGE_DIR="$PROJ_DIR/.deploy_staging"
+    rm -rf "$STAGE_DIR"
+    mkdir -p "$STAGE_DIR"
+    if ! tar -xzf deploy.tar.gz -C "$STAGE_DIR"; then
+        echo "   ❌ Ekstraksi deploy.tar.gz GAGAL — deploy dihentikan (backend lama tetap jalan)."
+        rm -rf "$STAGE_DIR"
+        exit 1
+    fi
     rm -f deploy.tar.gz
+    # Skrip deploy dipasang paling akhir (lihat Step 12) agar proses yang sedang
+    # berjalan tidak pernah mengeksekusi isi file yang berubah di tengah jalan.
+    _SELF_PENDING=""
+    if [ -f "$STAGE_DIR/update-webhosting.sh" ]; then
+        mv "$STAGE_DIR/update-webhosting.sh" "$PROJ_DIR/update-webhosting.sh.new"
+        _SELF_PENDING="$PROJ_DIR/update-webhosting.sh.new"
+    fi
+    cp -a "$STAGE_DIR"/. "$PROJ_DIR"/ 2>/dev/null || cp -R "$STAGE_DIR"/. "$PROJ_DIR"/
+    rm -rf "$STAGE_DIR"
     echo "   ✅ deploy.tar.gz extracted"
 else
     echo "   ❌ deploy.tar.gz not found or empty — aborting"
@@ -360,6 +381,28 @@ echo ""
 echo "🧹 Step 11: Cleaning up old backups..."
 ls -dt "$HOME/backups"/*/ 2>/dev/null | tail -n +6 | xargs rm -rf 2>/dev/null || true
 echo "   ✅ Old backups cleaned"
+
+# 12. SELF-UPDATE SKRIP DEPLOY (dipasang PALING AKHIR)
+# Skrip ini ikut dikirim di deploy.tar.gz. Karena bash sudah memuat versi lama ke
+# memori, pemasangan dilakukan setelah semua langkah selesai; perbaikan skrip
+# berlaku pada eksekusi berikutnya.
+if [ -n "${_SELF_PENDING:-}" ] && [ -f "$_SELF_PENDING" ]; then
+    if cmp -s "$_SELF_PENDING" "$PROJ_DIR/update-webhosting.sh" 2>/dev/null; then
+        rm -f "$_SELF_PENDING"
+    else
+        cp "$PROJ_DIR/update-webhosting.sh" "$PROJ_DIR/update-webhosting.sh.bak.$(date +%Y%m%d_%H%M%S)" 2>/dev/null || true
+        if mv "$_SELF_PENDING" "$PROJ_DIR/update-webhosting.sh"; then
+            chmod +x "$PROJ_DIR/update-webhosting.sh" 2>/dev/null || true
+            echo ""
+            echo "🔁 update-webhosting.sh diperbarui dari rilis ini."
+            echo "   Perbaikan SKRIP berlaku pada eksekusi berikutnya — jalankan sekali lagi:"
+            echo "      bash update-webhosting.sh"
+        else
+            echo "   ⚠️  Gagal memasang skrip baru. File tersedia di: $_SELF_PENDING"
+            echo "      Pasang manual: mv \"$_SELF_PENDING\" \"$PROJ_DIR/update-webhosting.sh\""
+        fi
+    fi
+fi
 
 echo ""
 echo "=========================================="

@@ -267,18 +267,28 @@ export default function CashBookPage() {
       </div>
 
       {perBahanData.length > 0 && (
-        <Card className="border-none shadow-sm">
-          <CardHeader>
-            <CardTitle className="text-sm font-bold text-slate-800">Pengeluaran Bahan Baku per Bahan</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={Math.max(160, perBahanData.length * 28)}>
-              <BarChart data={perBahanData} layout="vertical" margin={{ left: 10, right: 20 }}>
+        <Card className="border-none shadow-sm bg-gradient-to-br from-rose-50 to-pink-50 border-l-4 border-rose-500">
+          <CardHeader className="flex flex-row items-center justify-between pb-1">
+            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-rose-800">Pengeluaran Bahan Baku per Bahan</CardTitle>
+            <ResponsiveContainer width="200" height={40}>
+              <BarChart data={perBahanData} layout="vertical" margin={{ left: 20, right: 20, top: 10, bottom: 0 }}>
                 <XAxis type="number" tickFormatter={(v) => formatNumber(v)} />
-                <YAxis type="category" dataKey="name" width={140} tick={{ fontSize: 11 }} />
-                <Tooltip formatter={(v: number) => `Rp ${formatNumber(Math.round(v))}`} />
+                <YAxis type="category" dataKey="name" width={120} tick={{ fontSize: 10 }} />
+                <Tooltip wrapperStyle={{ padding: 8 }} formatter={(v: number) => 'Rp ' + formatNumber(Math.round(v))} />
                 <Bar dataKey="amount" fill="#f43f5e" radius={[0, 4, 4, 0]} />
               </BarChart>
+            </ResponsiveContainer>
+          </CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height="100%">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', padding: 4 }}>
+                {perBahanData.map((d, i) => (
+                  <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', width: '33.33%' }}>
+                    <div style={{ fontSize: 10, color: 'text-slate-600', marginBottom: 2 }}>{d.name}</div>
+                    <div style={{ fontSize: 12, fontWeight: 600 }}>{'Rp ' + formatNumber(d.amount)}</div>
+                  </div>
+                ))}
+              </div>
             </ResponsiveContainer>
           </CardContent>
         </Card>
