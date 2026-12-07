@@ -80,14 +80,20 @@ func SummarizeCashSources(rows []entity.CashSourceRow, start, end string) *entit
 
 	expenseBucket := map[string]*entity.CashSourceCategory{}
 	incomeBucket := map[string]*entity.CashSourceCategory{}
-	var expenseOrder, incomeOrder []string
+	var expenseOrder, incomeOrder, kasbonOrder []string
+	kasbonBucket := map[string]*entity.CashSourceCategory{}
 
 	for _, row := range rows {
 		idx := methodIndex(row.Method)
 		if strings.EqualFold(row.Type, "expense") {
 			opening[idx] -= row.OpeningAmount
 			expense[idx] += row.PeriodAmount
-			if row.PeriodAmount != 0 {
+			// Filter: Kelompokkan kasbon/bagi hasil ke bucket terpisah,
+			// bukan sampai "Lainnya" di chart "per Bahan"
+			catLower := strings.ToLower(strings.TrimSpace(row.Category))
+			if strings.HasPrefix(catLower, "kasbon") || strings.HasPrefix(catLower, "bagi hasil") {
+				addSourceCategory(kasbonBucket, &kasbonOrder, row.Category, idx, row.PeriodAmount)
+			} else {
 				addSourceCategory(expenseBucket, &expenseOrder, row.Category, idx, row.PeriodAmount)
 			}
 			continue
