@@ -131,6 +131,7 @@ func SummarizeCashSources(rows []entity.CashSourceRow, start, end string) *entit
 		ClosingOther:      math.Round(opening[2] + income[2] - expense[2]),
 		ExpenseCategories: sortedCategories(expenseBucket, expenseOrder),
 		IncomeCategories:  sortedCategories(incomeBucket, incomeOrder),
+		KasbonCategories:  sortedCategories(kasbonBucket, kasbonOrder),
 	}
 	return out
 }

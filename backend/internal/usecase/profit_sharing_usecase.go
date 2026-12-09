@@ -1617,6 +1617,7 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 			Date:        time.Now(),
 			Method:      "Lainnya",
 			Type:        "expense",
+			Category:    "Bagi Hasil Owner",
 			Amount:      existing.KeeperAmount,
 			Description: fmt.Sprintf("Bagi hasil periode %s - %s", existing.PeriodStart.Format("02 Jan 2006"), existing.PeriodEnd.Format("02 Jan 2006")),
 			Reference:   ownerRef,
@@ -1675,11 +1676,16 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 				}
 				personRef = fmt.Sprintf("%s:person:%d", ref, personSuffix)
 			}
+			category := "Gaji & Upah"
+			if p.Role != "barista" {
+				category = "Bagi Hasil Owner"
+			}
 			cashBookEntry := &entity.CashBook{
 				OutletID:    effectiveOutlet,
 				Date:        time.Now(),
 				Method:      "Lainnya",
 				Type:        "expense",
+				Category:    category,
 				Amount:      p.Amount,
 				Description: desc,
 				Reference:   personRef,

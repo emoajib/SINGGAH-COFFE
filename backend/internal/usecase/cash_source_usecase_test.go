@@ -119,4 +119,71 @@ func TestCashSource_EmptyPeriod(t *testing.T) {
 	assert.Equal(t, 0.0, out.ClosingCash)
 	assert.Empty(t, out.ExpenseCategories)
 	assert.Empty(t, out.IncomeCategories)
+	assert.Empty(t, out.KasbonCategories)
+}
+
+// TestCashSource_KasbonTerpisahDariLainnya memastikan entri kategori "Kasbon"
+// masuk bucket KasbonCategories, bukan ExpenseCategories, sehingga tidak
+// menumpuk kategori "Lainnya" 93%.
+func TestCashSource_KasbonTerpisahDariLainnya(t *testing.T) {
+	rows := []entity.CashSourceRow{
+		{Method: "Cash", Type: "expense", Category: "Kasbon", PeriodAmount: 500_000},
+		{Method: "Cash", Type: "expense", Category: "Bahan Baku", PeriodAmount: 300_000},
+		{Method: "Cash", Type: "expense", Category: "Lainnya", PeriodAmount: 100_000},
+	}
+
+	out := SummarizeCashSources(rows, "2026-11-01", "2026-11-30")
+
+	// Kasbon harus dipisah, bukan masuk ExpenseCategories
+	if assert.Len(t, out.KasbonCategories, 1) {
+		assert.Equal(t, "Kasbon", out.KasbonCategories[0].Category)
+		assert.Equal(t, 500_000.0, out.KasbonCategories[0].Total)
+	}
+
+	// Expense hanya Bahan Baku dan Lainnya (tanpa Kasbon)
+	if assert.Len(t, out.ExpenseCategories, 2) {
+		assert.Equal(t, "Bahan Baku", out.ExpenseCategories[0].Category)
+		assert.Equal(t, 300_000.0, out.ExpenseCategories[0].Total)
+		assert.Equal(t, "Lainnya", out.ExpenseCategories[1].Category)
+		assert.Equal(t, 100_000.0, out.ExpenseCategories[1].Total)
+	}
+}
+
+// TestCashSource_BagiHasilOwnerTerpisah memastikan "Bagi Hasil Owner" masuk
+// bucket KasbonCategories, bukan ExpenseCategories.
+func TestCashSource_BagiHasilOwnerTerpisah(t *testing.T) {
+	rows := []entity.CashSourceRow{
+		{Method: "Cash", Type: "expense", Category: "Bagi Hasil Owner", PeriodAmount: 1_500_000},
+		{Method: "Cash", Type: "expense", Category: "Gaji & Upah", PeriodAmount: 900_000},
+	}
+
+	out := SummarizeCashSources(rows, "2026-11-01", "2026-11-30")
+
+	if assert.Len(t, out.KasbonCategories, 1) {
+		assert.Equal(t, "Bagi Hasil Owner", out.KasbonCategories[0].Category)
+		assert.Equal(t, 1_500_000.0, out.KasbonCategories[0].Total)
+	}
+
+	// Expense hanya Gaji & Upah
+	if assert.Len(t, out.ExpenseCategories, 1) {
+		assert.Equal(t, "Gaji & Upah", out.ExpenseCategories[0].Category)
+		assert.Equal(t, 900_000.0, out.ExpenseCategories[0].Total)
+	}
+}
+
+// TestCashSource_KategoriKosongTetapLainnya memastikan entri dengan kategori
+// kosong dan tanpa reference profit-sharing tetap masuk "Lainnya", bukan hilang.
+func TestCashSource_KategoriKosongTetapLainnya(t *testing.T) {
+	rows := []entity.CashSourceRow{
+		{Method: "Cash", Type: "expense", Category: "", PeriodAmount: 200_000},
+		{Method: "QRIS", Type: "expense", Category: "   ", PeriodAmount: 50_000},
+	}
+
+	out := SummarizeCashSources(rows, "2026-11-01", "2026-11-30")
+
+	if assert.Len(t, out.ExpenseCategories, 1) {
+		assert.Equal(t, "Lainnya", out.ExpenseCategories[0].Category)
+		assert.Equal(t, 250_000.0, out.ExpenseCategories[0].Total)
+	}
+	assert.Empty(t, out.KasbonCategories)
 }

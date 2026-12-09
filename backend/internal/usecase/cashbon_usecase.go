@@ -92,6 +92,7 @@ func syncCashbonToCashBook(cashBookRepo repository.CashBookRepository, c *entity
 			Date:        date,
 			Method:      "Cash",
 			Type:        "expense",
+			Category:    "Kasbon",
 			Amount:      c.Amount,
 			Description: desc,
 			Reference:   ref,

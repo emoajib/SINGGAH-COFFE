@@ -88,6 +88,7 @@ func (h *CashBookHandler) CreateCashBook(c *gin.Context) {
 		Type:         req.Type,
 		SubType:      req.SubType,
 		InvestorName: req.InvestorName,
+		Category:     req.Category,
 		Amount:       req.Amount,
 		Description:  req.Description,
 		Reference:    req.Reference,

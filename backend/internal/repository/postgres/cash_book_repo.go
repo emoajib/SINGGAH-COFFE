@@ -152,6 +152,7 @@ func (r *cashBookRepository) Update(c *entity.CashBook) error {
 		"type":          c.Type,
 		"sub_type":      c.SubType,
 		"investor_name": c.InvestorName,
+		"category":      c.Category,
 		"amount":        c.Amount,
 		"description":   c.Description,
 		"reference":     c.Reference,
@@ -332,7 +333,13 @@ func (r *cashBookRepository) SumCashOutForShift(cashierName string, openedAt, cl
 func (r *cashBookRepository) SumBySource(start, end string, outletID ...uint) ([]entity.CashSourceRow, error) {
 	selectQ := `COALESCE(NULLIF(TRIM(method), ''), 'Lainnya') AS method,
 		type,
-		COALESCE(NULLIF(TRIM(category), ''), 'Lainnya') AS category,
+		CASE
+			WHEN TRIM(category) != '' THEN category
+			WHEN reference LIKE 'profit-sharing-owner:%' THEN 'Bagi Hasil Owner'
+			WHEN reference LIKE 'profit-sharing:%' THEN 'Gaji & Upah'
+			WHEN reference LIKE 'cashbon:%' THEN 'Kasbon'
+			ELSE 'Lainnya'
+		END AS category,
 		CASE WHEN reference LIKE 'order:%' THEN 1 ELSE 0 END AS is_sales,
 		COALESCE(SUM(CASE WHEN DATE(date) >= ? AND DATE(date) <= ? THEN amount ELSE 0 END), 0) AS period_amount,
 		COALESCE(SUM(CASE WHEN DATE(date) < DATE(?) THEN amount ELSE 0 END), 0) AS opening_amount`
@@ -342,15 +349,14 @@ func (r *cashBookRepository) SumBySource(start, end string, outletID ...uint) ([
 		Select(selectQ, start, end, start).
 		Where("deleted_at IS NULL").
 		Where("DATE(date) <= ?", end).
-		Group("method, type, category, is_sales")
+		Group("1, 2, 3, 4")
 
-    // Handling outletID = 0 (semua outlet): jangan filter outlet
-    if len(outletID) == 0 || outletID[0] == 0 {
-        // tidak melakukan scopeOutlet, tampilkan semua outlet
-    } else {
-        tx = scopeOutlet(tx, "cash_books", outletID...)
-    }
-	tx = scopeOutlet(tx, "cash_books", outletID...)
+	// Handling outletID = 0 (semua outlet): jangan filter outlet
+	if len(outletID) == 0 || outletID[0] == 0 {
+		// tidak melakukan scopeOutlet, tampilkan semua outlet
+	} else {
+		tx = scopeOutlet(tx, "cash_books", outletID...)
+	}
 
 	var rows []entity.CashSourceRow
 	if err := tx.Scan(&rows).Error; err != nil {

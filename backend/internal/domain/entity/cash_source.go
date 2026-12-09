@@ -52,6 +52,7 @@ type CashSourceBreakdown struct {
 	ExpenseOther      float64               `json:"expense_other"`
 	ExpenseCategories []CashSourceCategory  `json:"expense_categories"`
 	IncomeCategories  []CashSourceCategory  `json:"income_categories"`
+	KasbonCategories  []CashSourceCategory  `json:"kasbon_categories"`
 
 	ClosingCash  float64 `json:"closing_cash"`
 	ClosingQRIS  float64 `json:"closing_qris"`

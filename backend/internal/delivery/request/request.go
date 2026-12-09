@@ -176,6 +176,7 @@ type CreateCashBookRequest struct {
 	Type         string  `json:"type" binding:"required,oneof=income expense"`
 	SubType      string  `json:"sub_type"` // "" | "investor_capital" | "investor_loan" | "loan_payment"
 	InvestorName string  `json:"investor_name"`
+	Category     string  `json:"category"` // "" | "Bahan Baku" | "Gaji & Upah" | "Operasional" | "Kasbon" | "Bagi Hasil Owner" | "Lainnya"
 	Amount       float64 `json:"amount" binding:"required,gt=0"`
 	Description  string  `json:"description"`
 	Reference    string  `json:"reference"`
@@ -187,6 +188,7 @@ type UpdateCashBookRequest struct {
 	Type         string  `json:"type" binding:"required,oneof=income expense"`
 	SubType      string  `json:"sub_type"`
 	InvestorName string  `json:"investor_name"`
+	Category     string  `json:"category"` // "" | "Bahan Baku" | "Gaji & Upah" | "Operasional" | "Kasbon" | "Bagi Hasil Owner" | "Lainnya"
 	Amount       float64 `json:"amount" binding:"required,gt=0"`
 	Description  string  `json:"description"`
 	Reference    string  `json:"reference"`
