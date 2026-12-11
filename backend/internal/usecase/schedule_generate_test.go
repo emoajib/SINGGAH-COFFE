@@ -16,7 +16,7 @@ func setupGenerateDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("sqlite: %v", err)
 	}
-	if err := db.AutoMigrate(&models.Schedule{}, &models.Barista{}, &models.ShiftConfig{}, &models.AuditLog{}, &models.ScheduleRequest{}); err != nil {
+	if err := db.AutoMigrate(&models.Schedule{}, &models.Barista{}, &models.ShiftConfig{}, &models.ShiftInstance{}, &models.AuditLog{}, &models.ScheduleRequest{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	db.Create(&models.Barista{OutletID: 1, Name: "RIO", Status: "active"})

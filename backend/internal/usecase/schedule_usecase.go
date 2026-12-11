@@ -13,21 +13,24 @@ import (
 
 // ScheduleUsecase: kelola jadwal barista (owner & manajer). C1.
 type ScheduleUsecase struct {
-	db        *gorm.DB
-	repo      repository.ScheduleRepository
-	requests  repository.ScheduleRequestRepository
-	baristas  repository.BaristaRepository
-	shifts    repository.ShiftConfigRepository
-	audit     *AuditWriter
+	db            *gorm.DB
+	repo          repository.ScheduleRepository
+	requests      repository.ScheduleRequestRepository
+	baristas      repository.BaristaRepository
+	shifts        repository.ShiftConfigRepository
+	shiftInstances repository.ShiftInstanceRepository
+	audit         *AuditWriter
 }
 
 func NewScheduleUsecase(db *gorm.DB) *ScheduleUsecase {
 	return &ScheduleUsecase{
-		db: db, repo: postgres.NewScheduleRepository(db),
-		requests: postgres.NewScheduleRequestRepository(db),
-		baristas: postgres.NewBaristaRepository(db),
-		shifts:   postgres.NewShiftConfigRepository(db),
-		audit:    NewAuditWriter(db),
+		db:            db,
+		repo:          postgres.NewScheduleRepository(db),
+		requests:      postgres.NewScheduleRequestRepository(db),
+		baristas:      postgres.NewBaristaRepository(db),
+		shifts:        postgres.NewShiftConfigRepository(db),
+		shiftInstances: postgres.NewShiftInstanceRepository(db),
+		audit:         NewAuditWriter(db),
 	}
 }
 
@@ -81,8 +84,44 @@ func (uc *ScheduleUsecase) Create(s *entity.Schedule, userID uint, userName stri
 	if err := uc.repo.Create(s); err != nil {
 		return err
 	}
+	// SJ-01: Buat ShiftInstance otomatis jika belum ada, agar rekap kehadiran bisa terbaca.
+	if _, err := uc.ensureShiftInstance(uc.db, s.OutletID, s.ShiftConfigID, s.Tanggal, userID, userName); err != nil {
+		return err
+	}
 	_ = uc.audit.Write(s.OutletID, userID, userName, "create", "schedule", s.ID, nil, s, "", "disetujui")
 	return nil
+}
+
+// ensureShiftInstance memastikan ada ShiftInstance untuk outlet+shift_config+tanggal.
+// Idempoten: jika sudah ada, mengembalikan yang ada tanpa membuat duplikat.
+// Digunakan saat jadwal dibuat/diperbarui agar shift operasional selalu tersedia
+// untuk pencatatan kehadiran dan rekap.
+func (uc *ScheduleUsecase) ensureShiftInstance(db *gorm.DB, outletID, shiftConfigID uint, tanggal time.Time, userID uint, userName string) (*entity.ShiftInstance, error) {
+	siRepo := postgres.NewShiftInstanceRepository(db)
+	audit := NewAuditWriter(db)
+
+	tglStr := tanggal.Format("2006-01-02")
+	list, err := siRepo.FindByOutletDate(outletID, tglStr)
+	if err != nil {
+		return nil, err
+	}
+	for _, si := range list {
+		if si.ShiftConfigID == shiftConfigID {
+			return &si, nil // Sudah ada, tidak perlu buat baru
+		}
+	}
+
+	si := &entity.ShiftInstance{
+		OutletID:      outletID,
+		ShiftConfigID: shiftConfigID,
+		Tanggal:       tanggal,
+		Status:        "terjadwal",
+	}
+	if err := siRepo.Create(si); err != nil {
+		return nil, err
+	}
+	_ = audit.Write(outletID, userID, userName, "create", "shift_instance", si.ID, nil, si, "", "disetujui")
+	return si, nil
 }
 
 func (uc *ScheduleUsecase) Update(s *entity.Schedule, userID uint, userName string) error {
@@ -103,6 +142,10 @@ func (uc *ScheduleUsecase) Update(s *entity.Schedule, userID uint, userName stri
 		return domainErrors.NewInvalidInputError("jadwal ganda: barista sudah dijadwalkan pada tanggal+shift ini")
 	}
 	if err := uc.repo.Update(s); err != nil {
+		return err
+	}
+	// SJ-01: Pastikan ShiftInstance ada untuk tanggal/shift baru setelah update
+	if _, err := uc.ensureShiftInstance(uc.db, s.OutletID, s.ShiftConfigID, s.Tanggal, userID, userName); err != nil {
 		return err
 	}
 	_ = uc.audit.Write(s.OutletID, userID, userName, "update", "schedule", s.ID, lama, s, "", "disetujui")
@@ -206,6 +249,10 @@ func (uc *ScheduleUsecase) QuickSetDay(outletID, baristaID uint, tanggal string,
 				if err := repo.Create(sched); err != nil {
 					return err
 				}
+				// SJ-02: Pastikan ShiftInstance ada untuk shift libur ini
+				if _, err := uc.ensureShiftInstance(tx, outletID, sh.ID, tgl, userID, userName); err != nil {
+					return err
+				}
 			}
 			_ = txaudit.Write(outletID, userID, userName, "quick_set_libur", "schedule", 0, lama, "libur", tanggal, "disetujui")
 			return nil
@@ -238,6 +285,10 @@ func (uc *ScheduleUsecase) QuickSetDay(outletID, baristaID uint, tanggal string,
 					return err
 				}
 				baru = append(baru, *sched)
+				// SJ-02: Pastikan ShiftInstance ada untuk shift ini agar rekap kehadiran terbaca
+				if _, err := uc.ensureShiftInstance(tx, outletID, sid, tgl, userID, userName); err != nil {
+					return err
+				}
 			}
 			_ = txaudit.Write(outletID, userID, userName, "quick_set_shift", "schedule", 0, lama, baru, tanggal, "disetujui")
 			return nil

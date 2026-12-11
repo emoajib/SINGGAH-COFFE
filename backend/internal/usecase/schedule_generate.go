@@ -88,6 +88,10 @@ func (uc *ScheduleUsecase) GenerateMonth(outletID uint, bulan string, statusDefa
 				}); err != nil {
 					return dibuat, dilewati, err
 				}
+				// SJ-03: Pastikan ShiftInstance ada untuk setiap kombinasi shift+tanggal
+				if _, err := uc.ensureShiftInstance(uc.db, outletID, s.ID, tgl, userID, userName); err != nil {
+					return dibuat, dilewati, err
+				}
 				dibuat++
 			}
 		}
