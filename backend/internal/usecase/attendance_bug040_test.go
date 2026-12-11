@@ -22,6 +22,7 @@ func setupBug040DB(t *testing.T) *gorm.DB {
 		&models.ShiftConfig{},
 		&models.ShiftInstance{},
 		&models.Attendance{},
+		&models.Schedule{},
 		&models.AuditLog{},
 		&models.ProfitSharingPeriod{},
 		&models.ProfitSharingPerson{},

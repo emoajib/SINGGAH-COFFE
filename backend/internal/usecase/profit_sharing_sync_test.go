@@ -24,6 +24,7 @@ func setupProfitSharingSyncDB(t *testing.T) *gorm.DB {
 		&models.ShiftConfig{},
 		&models.ShiftInstance{},
 		&models.Attendance{},
+		&models.Schedule{},
 		// BUG-040: sinkron kehadiran me-join baristas untuk fallback nama.
 		&models.Barista{},
 	); err != nil {

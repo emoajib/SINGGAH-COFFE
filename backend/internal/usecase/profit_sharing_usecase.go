@@ -51,6 +51,7 @@ type ProfitSharingUsecase struct {
 	cashbonRepo             repository.BaristaCashbonRepository
 	shiftConfigRepo         repository.ShiftConfigRepository
 	attendanceRepo          repository.AttendanceRepository
+	scheduleRepo            repository.ScheduleRepository
 	baristaRepo             repository.BaristaRepository
 }
 
@@ -66,6 +67,7 @@ func NewProfitSharingUsecase(db *gorm.DB) *ProfitSharingUsecase {
 		cashbonRepo:             postgres.NewBaristaCashbonRepository(db),
 		shiftConfigRepo:         postgres.NewShiftConfigRepository(db),
 		attendanceRepo:          postgres.NewAttendanceRepository(db),
+		scheduleRepo:            postgres.NewScheduleRepository(db),
 		baristaRepo:             postgres.NewBaristaRepository(db),
 	}
 }
@@ -2370,36 +2372,45 @@ func (uc *ProfitSharingUsecase) attendanceFromOps(period *entity.ProfitSharingPe
 	}
 
 	byName := make(map[string]map[string][]uint)
-	for _, a := range attendances {
-		if a.Status != "hadir" && a.Status != "hadir_luar_jadwal" {
-			continue
-		}
-		if a.ShiftConfigID == 0 {
-			continue
-		}
-		name := strings.ToLower(strings.TrimSpace(a.BaristaName))
-		if name == "" {
-			continue
+
+	addAttendance := func(name, date string, shiftID uint) {
+		if name == "" || date == "" || shiftID == 0 {
+			return
 		}
 		if byName[name] == nil {
 			byName[name] = make(map[string][]uint)
 		}
-		date := a.Tanggal
-		if date == "" {
-			continue
-		}
 		// Hindari duplikasi shift yang sama pada tanggal yang sama.
-		found := false
 		for _, sid := range byName[name][date] {
-			if sid == a.ShiftConfigID {
-				found = true
-				break
+			if sid == shiftID {
+				return
 			}
 		}
-		if !found {
-			byName[name][date] = append(byName[name][date], a.ShiftConfigID)
-		}
+		byName[name][date] = append(byName[name][date], shiftID)
 	}
+
+	for _, a := range attendances {
+		if a.Status != "hadir" && a.Status != "hadir_luar_jadwal" {
+			continue
+		}
+		addAttendance(strings.ToLower(strings.TrimSpace(a.BaristaName)), a.Tanggal, a.ShiftConfigID)
+	}
+
+	// Juga masukkan jadwal yang statusnya "dijadwalkan" sebagai kehadiran terencana.
+	// Attendance (clock-in) baru terbentuk setelah shift ditutup; tanpa ini,
+	// periode yang baru saja dijadwalkan akan tampil "Libur" meski barista
+	// sudah punya jadwal di Jadwal & Shift.
+	schedules, err := uc.scheduleRepo.FindByRange(start, end, period.OutletID)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range schedules {
+		if s.Status != "dijadwalkan" {
+			continue
+		}
+		addAttendance(strings.ToLower(strings.TrimSpace(s.BaristaName)), s.Tanggal.Format("2006-01-02"), s.ShiftConfigID)
+	}
+
 	return byName, nil
 }
 
