@@ -338,6 +338,7 @@ func Connect(cfg config.Config) *gorm.DB {
 	ensureColumn(db, "barista_cashbons", "remaining_balance", "DOUBLE NOT NULL DEFAULT 0")
 	ensureColumn(db, "barista_cashbons", "recorded_by", "BIGINT UNSIGNED NOT NULL DEFAULT 0")
 	ensureColumn(db, "barista_cashbons", "approved_by", "BIGINT UNSIGNED NULL")
+	ensureColumn(db, "barista_cashbons", "recipient_type", "VARCHAR(20) NOT NULL DEFAULT 'barista'")
 	ensureColumn(db, "shift_configs", "kode", "VARCHAR(3) NOT NULL DEFAULT ''")
 
 	// Backfill: jika kedai_stock masih 0 dan current_stock > 0, set kedai_stock = current_stock (backward compatibility)

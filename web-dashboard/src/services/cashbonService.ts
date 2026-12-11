@@ -18,6 +18,7 @@ export const CashbonService = {
 
   create: async (data: {
     person_id?: number
+    recipient_type?: 'barista' | 'owner'
     barista_name: string
     amount: number
     cashbon_date?: string
@@ -30,6 +31,7 @@ export const CashbonService = {
 
   update: async (id: number, data: {
     person_id?: number
+    recipient_type?: 'barista' | 'owner'
     barista_name?: string
     amount?: number
     cashbon_date?: string

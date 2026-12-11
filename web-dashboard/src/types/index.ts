@@ -634,6 +634,9 @@ export interface BaristaCashbon {
   id: number
   outlet_id: number
   person_id?: number
+  // barista = piutang karyawan (1106, potongan maks 50%);
+  // owner = prive langsung (3103, tanpa cap persentase).
+  recipient_type?: 'barista' | 'owner'
   barista_name: string
   amount: number
   cashbon_date: string

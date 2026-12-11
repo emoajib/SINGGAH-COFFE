@@ -249,8 +249,9 @@ func profitSharingOwnerRef(periodID uint) string {
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 func profitSharingRefFilter(periodID uint) (string, []interface{}) {
 	prefix := profitSharingRefPrefix(periodID)
-	return "(reference = ? OR reference = ? OR reference LIKE ?)",
-		[]interface{}{prefix, profitSharingOwnerRef(periodID), prefix + ":person:%"}
+	ownerPrefix := profitSharingOwnerRef(periodID)
+	return "(reference = ? OR reference = ? OR reference LIKE ? OR reference LIKE ?)",
+		[]interface{}{prefix, ownerPrefix, prefix + ":person:%", ownerPrefix + ":person:%"}
 }
 
 func (r *cashBookRepository) FindIDByReference(ref string, outletID ...uint) (uint, error) {
@@ -261,6 +262,14 @@ func (r *cashBookRepository) FindIDByReference(ref string, outletID ...uint) (ui
 		return 0, err
 	}
 	return m.ID, nil
+}
+
+func (r *cashBookRepository) FindIDsByReferencePrefix(prefix string, outletID ...uint) ([]uint, error) {
+	var ids []uint
+	tx := r.db.Model(&models.CashBook{}).Where("reference LIKE ?", prefix+"%")
+	tx = scopeOutlet(tx, "cash_books", outletID...)
+	err := tx.Order("id asc").Pluck("id", &ids).Error
+	return ids, err
 }
 
 func (r *cashBookRepository) ExistsByProfitSharingPeriod(periodID uint, outletID ...uint) (bool, error) {

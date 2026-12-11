@@ -83,10 +83,10 @@ func TestMultiShift_LastDayIncluded(t *testing.T) {
 	}
 }
 
-// TestMultiShift_OwnerAbsorbsCashbon (Bug B): di mode multi-shift, hak yang
-// dipotong dari barista (kasbon) harus dipulihkan ke Owner agar tidak hilang.
-// Sebelum fix: Owner hanya = out.Owner sehingga Rp150.000 bocor.
-func TestMultiShift_OwnerAbsorbsCashbon(t *testing.T) {
+// TestMultiShift_CashbonReturnsToKas: di mode multi-shift, potongan kasbon
+// barista TIDAK lagi dialihkan ke Owner. Nominal yang tidak dibayarkan kembali
+// ke kas lewat SisaKas, sehingga konservasi tetap utuh.
+func TestMultiShift_CashbonReturnsToKas(t *testing.T) {
 	db := setupRangeDB(t)
 	uc := NewProfitSharingUsecase(db)
 	people := []entity.ProfitSharingPerson{
@@ -114,14 +114,18 @@ func TestMultiShift_OwnerAbsorbsCashbon(t *testing.T) {
 	if rio.Amount != 490000 {
 		t.Errorf("RIO Amount harus 490000, got %v", rio.Amount)
 	}
-	if owner.Amount != 1110000 {
-		t.Errorf("Owner Amount harus 1110000 (960000+150000 kasbon), got %v", owner.Amount)
+	if owner.Amount != 960000 {
+		t.Errorf("Owner Amount harus 960000 (tanpa serapan kasbon), got %v", owner.Amount)
 	}
 	if res.OwnerAmount != owner.Amount {
 		t.Errorf("res.OwnerAmount (%v) harus sama dengan Owner.Amount (%v)", res.OwnerAmount, owner.Amount)
 	}
-	if rio.Amount+owner.Amount != 1600000 {
-		t.Errorf("konservasi rusak: RIO %v + Owner %v = %v, harus 1600000", rio.Amount, owner.Amount, rio.Amount+owner.Amount)
+	if res.SisaKas != 150000 {
+		t.Errorf("SisaKas harus 150000 (kasbon kembali ke kas), got %v", res.SisaKas)
+	}
+	if rio.Amount+owner.Amount+res.SisaKas != 1600000 {
+		t.Errorf("konservasi rusak: RIO %v + Owner %v + Sisa %v = %v, harus 1600000",
+			rio.Amount, owner.Amount, res.SisaKas, rio.Amount+owner.Amount+res.SisaKas)
 	}
 }
 

@@ -100,6 +100,9 @@ type BaristaCashbon struct {
 	DeletedAt     gorm.DeletedAt `gorm:"index" json:"-"`
 	OutletID      uint           `json:"outlet_id" gorm:"index;index:idx_cashbons_outlet_status;index:idx_cashbons_outlet_date"`
 	PersonID      uint           `json:"person_id" gorm:"index"`
+	// RecipientType membedakan penerima kasbon: "barista" (piutang karyawan
+	// 1106, cap 50%) atau "owner" (prive langsung 3103, tanpa cap persentase).
+	RecipientType string `json:"recipient_type" gorm:"type:varchar(20);default:barista;index"`
 	BaristaName   string         `json:"barista_name" gorm:"index"`
 	Amount        float64        `json:"amount"`
 	CashbonDate   time.Time      `json:"cashbon_date" gorm:"index;index:idx_cashbons_outlet_date"`

@@ -92,6 +92,48 @@ func TestJournalEventHandler_CashbonCreatedTransfer(t *testing.T) {
 	assert.Equal(t, [2]int64{0, 75000}, got["1104"])
 }
 
+// BUG-049: kasbon owner dicatat sebagai prive langsung, bukan piutang karyawan
+// (UMKM perorangan tanpa surat pernyataan piutang).
+// DR 3103 Prive / CR 1101 Kas.
+func TestJournalEventHandler_CashbonOwnerPriveJournal(t *testing.T) {
+	db := setupCashbonJournalDB(t)
+
+	payload, _ := json.Marshal(CashbonEventPayload{
+		ID: 7, BaristaName: "Owner", RecipientType: "owner", Amount: 200000,
+		PaymentMethod: "Cash", OutletID: 1, Date: "2026-12-01",
+	})
+	event := &entity.EventOutbox{
+		ID: 904, EventType: "cashbon.created", ReferenceType: "cashbon",
+		ReferenceID: 7, Payload: payload, Status: "pending",
+	}
+	require.NoError(t, NewJournalEventHandler(db).ProcessEvent(event))
+
+	got := debitCreditByCode(loadJournalItemsBySource(t, db, "cashbon", 7))
+	assert.Equal(t, [2]int64{200000, 0}, got["3103"], "prive didebit")
+	assert.Equal(t, [2]int64{0, 200000}, got["1101"], "kas dikredit")
+	_, has1106 := got["1106"]
+	assert.False(t, has1106, "kasbon owner tidak boleh menyentuh piutang karyawan 1106")
+}
+
+// BUG-049: kasbon owner via transfer mengkredit Bank/QRIS (1104), bukan Kas.
+func TestJournalEventHandler_CashbonOwnerPriveTransfer(t *testing.T) {
+	db := setupCashbonJournalDB(t)
+
+	payload, _ := json.Marshal(CashbonEventPayload{
+		ID: 8, BaristaName: "Owner", RecipientType: "owner", Amount: 125000,
+		PaymentMethod: "Transfer", OutletID: 1, Date: "2026-12-01",
+	})
+	event := &entity.EventOutbox{
+		ID: 905, EventType: "cashbon.created", ReferenceType: "cashbon",
+		ReferenceID: 8, Payload: payload, Status: "pending",
+	}
+	require.NoError(t, NewJournalEventHandler(db).ProcessEvent(event))
+
+	got := debitCreditByCode(loadJournalItemsBySource(t, db, "cashbon", 8))
+	assert.Equal(t, [2]int64{125000, 0}, got["3103"])
+	assert.Equal(t, [2]int64{0, 125000}, got["1104"])
+}
+
 // BUG-013: potongan kasbon dari bagi hasil melunasi piutang karyawan.
 // DR 5202 Beban Gaji / CR 1106 Piutang Karyawan.
 func TestJournalEventHandler_CashbonSettledJournal(t *testing.T) {

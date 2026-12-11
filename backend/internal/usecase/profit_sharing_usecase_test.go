@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"math"
 	"testing"
 
 	"singgah-pos-backend/internal/domain/entity"
@@ -94,8 +95,9 @@ func TestCalcFinancialsBasisTypeAndLeaveReduction(t *testing.T) {
 	// Normal share per barista (20% dari 40% = 50% pool) = Round(721964 * 0.5) = 360982
 	// RIO leave reduction (2 / 14) = Round(360982 * 2 / 14) = 51569
 	// RIO final amount = 360982 - 51569 = 309413
-	// SALMAN final amount = 360982
-	// Owner final amount = 1082947 + 51569 = 1134516
+	// Potongan cuti RIO dialihkan ke barista yang masuk (SALMAN):
+	// SALMAN final amount = 360982 + 51569 = 412551
+	// Owner final amount = 1082947 (tanpa serapan cuti/kasbon)
 
 	// Vetted by AI - Manual Review Required by Senior Engineer/Manager
 	var rio, salman, owner entity.ProfitSharingPerson
@@ -116,14 +118,19 @@ func TestCalcFinancialsBasisTypeAndLeaveReduction(t *testing.T) {
 	if rio.Amount != 309413 {
 		t.Errorf("expected RIO Amount to be 309413, got %v", rio.Amount)
 	}
-	if salman.Amount != 360982 {
-		t.Errorf("expected SALMAN Amount to be 360982, got %v", salman.Amount)
+	if salman.Amount != 412551 {
+		t.Errorf("expected SALMAN Amount to be 412551 (360982 + 51569 cuti), got %v", salman.Amount)
 	}
-	if owner.Amount != 1134516 {
-		t.Errorf("expected Owner Amount to be 1134516, got %v", owner.Amount)
+	if owner.Amount != 1082947 {
+		t.Errorf("expected Owner Amount to be 1082947 (tanpa serapan cuti), got %v", owner.Amount)
 	}
-	if resMulti.OwnerAmount != 1134516 {
-		t.Errorf("expected resMulti.OwnerAmount to be 1134516, got %v", resMulti.OwnerAmount)
+	if resMulti.OwnerAmount != 1082947 {
+		t.Errorf("expected resMulti.OwnerAmount to be 1082947, got %v", resMulti.OwnerAmount)
+	}
+	// Konservasi: owner + barista + sisa kas == basis yang dibagi.
+	conservation := resMulti.OwnerAmount + rio.Amount + salman.Amount + resMulti.SisaKas
+	if math.Abs(conservation-resMulti.SharingBasis) > 2 {
+		t.Errorf("konservasi rusak: total %v, basis %v", conservation, resMulti.SharingBasis)
 	}
 }
 
@@ -139,7 +146,8 @@ func TestCalcFinancialsWithCashbonReduction(t *testing.T) {
 	// Barista pool = 800,000
 	// Barista 1 (50% of barista pool) = 400,000. Has cashbon of 150,000 -> net = 250,000
 	// Barista 2 (50% of barista pool) = 400,000. Has 0 cashbon -> net = 400,000
-	// Owner receives 1,200,000 + 150,000 (recovered cashbon) = 1,350,000
+	// Owner = 1,200,000 (potongan kasbon TIDAK menambah owner)
+	// SisaKas = 150,000 (potongan kasbon kembali ke kas)
 	people := []entity.ProfitSharingPerson{
 		{Name: "Owner", Role: "owner", SharePct: 60},
 		{Name: "Barista A", Role: "barista", SharePct: 20, CashbonReduction: 150000},
@@ -173,16 +181,19 @@ func TestCalcFinancialsWithCashbonReduction(t *testing.T) {
 	if baristaB.Amount != 400000 {
 		t.Errorf("expected Barista B Amount to be 400000, got %v", baristaB.Amount)
 	}
-	if owner.Amount != 1350000 {
-		t.Errorf("expected Owner Amount to be 1350000, got %v", owner.Amount)
+	if owner.Amount != 1200000 {
+		t.Errorf("expected Owner Amount to be 1200000 (tanpa serapan kasbon), got %v", owner.Amount)
 	}
-	if res.OwnerAmount != 1350000 {
-		t.Errorf("expected res.OwnerAmount to be 1350000, got %v", res.OwnerAmount)
+	if res.OwnerAmount != 1200000 {
+		t.Errorf("expected res.OwnerAmount to be 1200000, got %v", res.OwnerAmount)
 	}
-	// Check exact balance: Owner + Baristas = Net profit (2,000,000)
-	totalDistributed := owner.Amount + baristaA.Amount + baristaB.Amount
+	if res.SisaKas != 150000 {
+		t.Errorf("expected SisaKas to be 150000 (kasbon kembali ke kas), got %v", res.SisaKas)
+	}
+	// Check exact balance: Owner + Baristas + SisaKas = Net profit (2,000,000)
+	totalDistributed := owner.Amount + baristaA.Amount + baristaB.Amount + res.SisaKas
 	if totalDistributed != 2000000 {
-		t.Errorf("expected total distributed to be 2000000, got %v", totalDistributed)
+		t.Errorf("expected total distributed + sisa = 2000000, got %v", totalDistributed)
 	}
 }
 

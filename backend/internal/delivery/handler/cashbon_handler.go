@@ -88,6 +88,7 @@ func (h *CashbonHandler) CreateCashbon(c *gin.Context) {
 	cashbon := &entity.BaristaCashbon{
 		OutletID:      outletID,
 		PersonID:      req.PersonID,
+		RecipientType: req.RecipientType,
 		BaristaName:   req.BaristaName,
 		Amount:        req.Amount,
 		CashbonDate:   date,

@@ -82,15 +82,21 @@ Sistem menggunakan 5 tipe dasar akuntansi (`asset`, `liability`, `equity`, `reve
   * **Debit:** `3103 Prive` (Mengurangi Ekuitas)
   * **Kredit:** `1101 Kas` (atau `1104 Bank/QRIS` jika transfer)
 
-#### SOP 2: Beban Pemeliharaan (`5206`) vs Pembelian Aset Tetap (`1201`)
+#### SOP 2: Kasbon Barista (`1106`) vs Kasbon Pemilik / Prive (`3103`)
+* **Kasbon barista = piutang karyawan.** Kasbon yang diambil barista dicatat `DR 1106 Piutang Karyawan / CR 1101 Kas` (atau `1104` bila transfer). Saat bagi hasil, piutang dilunasi dengan memotong hak barista: `DR 5202 Beban Gaji / CR 1106`. Potongan maksimum **50%** dari hak bersih barista (Pasal 13 Ayat 2); sisanya berstatus `partial` dan dibawa ke periode berikutnya.
+* **Kasbon pemilik = prive langsung.** UMKM perorangan tanpa surat pernyataan piutang, sehingga kasbon owner **tidak** dicatat di `1106` maupun akun `1107 Piutang Pemilik` (dibatalkan). Pencatatan: `DR 3103 Prive / CR 1101 Kas` (atau `1104`). Saat bagi hasil, hak owner dipotong **tanpa cap persentase** sebesar kasbon yang belum kembali; tidak ada jurnal settlement tambahan karena prive sudah terdebit saat pengambilan.
+* **Uang potongan kasbon kembali ke kas, bukan menambah jatah owner.** Potongan adalah kompensasi atas uang yang sudah keluar dari kas; nilai yang tidak dibayarkan tampil sebagai `SisaKas` (label UI: *"Sisa kas & potongan kasbon yang kembali ke kas"*). Konservasi wajib: `owner + barista + sisa kas == basis dibagikan` (toleransi Rp 2).
+* **Potongan cuti dialihkan ke barista yang masuk**, bukan ke owner. Bila tidak ada barista yang hadir penuh, dana cuti masuk `SisaKas`.
+
+#### SOP 3: Beban Pemeliharaan (`5206`) vs Pembelian Aset Tetap (`1201`)
 * **Gunakan 5206 (Beban Pemeliharaan Peralatan):** Jika pengeluaran bersifat mempertahankan kinerja alat (servis mesin kopi, ganti gasket, descaling, penggantian mata pisau grinder).
 * **Gunakan 1201 (Peralatan / Aset Tetap):** Jika pengeluaran menghasilkan penambahan alat baru bernilai material dengan masa manfaat > 1 tahun (beli mesin espresso baru, tambah chiller, pasang AC).
 
-#### SOP 3: Larangan Memposting Transaksi ke Akun Induk (Header)
+#### SOP 4: Larangan Memposting Transaksi ke Akun Induk (Header)
 * Akun berkode kepala berakhiran `000` atau `00` dengan flag `is_header = true` dilarang digunakan dalam transaksi jurnal.
 * Sistem backend dan formulir antarmuka web secara otomatis menolak dan men-disable akun header.
 
-#### SOP 4: Membaca Laporan "Sumber Dana Cash & QRIS"
+#### SOP 5: Membaca Laporan "Sumber Dana Cash & QRIS"
 * **Lokasi:** Buku Kas → tab **Sumber Dana Cash & QRIS**, dan Laporan Keuangan → section bernama sama.
 * **Struktur:** `Cash | QRIS | Lainnya | Total` untuk saldo awal, pemasukan, pengeluaran per kategori, dan saldo akhir. Di bawahnya: margin (laba kotor & laba bersih) dan referensi aset bahan baku.
 * **Aturan baca:**

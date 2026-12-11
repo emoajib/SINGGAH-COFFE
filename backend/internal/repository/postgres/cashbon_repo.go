@@ -123,6 +123,7 @@ func (r *baristaCashbonRepository) Update(c *entity.BaristaCashbon) error {
 		Where("id = ? AND outlet_id = ?", c.ID, c.OutletID).
 		Updates(map[string]interface{}{
 			"barista_name":   m.BaristaName,
+			"recipient_type": m.RecipientType,
 			"amount":         m.Amount,
 			"cashbon_date":   m.CashbonDate,
 			"payment_method": m.PaymentMethod,
@@ -165,6 +166,7 @@ func toDomainCashbon(m *models.BaristaCashbon) entity.BaristaCashbon {
 		OutletID:      m.OutletID,
 		PersonID:      m.PersonID,
 		BaristaName:   m.BaristaName,
+		RecipientType: m.RecipientType,
 		Amount:        m.Amount,
 		CashbonDate:   m.CashbonDate,
 		PaymentMethod: m.PaymentMethod,
@@ -186,6 +188,7 @@ func toModelCashbon(e *entity.BaristaCashbon) *models.BaristaCashbon {
 		OutletID:      e.OutletID,
 		PersonID:      e.PersonID,
 		BaristaName:   e.BaristaName,
+		RecipientType: e.RecipientType,
 		Amount:        e.Amount,
 		CashbonDate:   e.CashbonDate,
 		PaymentMethod: e.PaymentMethod,

@@ -88,7 +88,7 @@ func TestMarkAsPaid_MultiplePeople_NoDuplicateReference(t *testing.T) {
 	var count int64
 	db.Model(&models.CashBook{}).
 		Where("reference LIKE ?", "profit-sharing:%:person:%").
-		Or("reference = ?", fmt.Sprintf("profit-sharing-owner:%d", period.ID)).
+		Or("reference LIKE ?", fmt.Sprintf("profit-sharing-owner:%d:person:%%", period.ID)).
 		Count(&count)
 	assert.Equal(t, int64(4), count, "harus ada 4 entri Buku Kas (1 owner + 3 barista)")
 }

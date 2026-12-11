@@ -302,7 +302,6 @@ func calcFinancials(basis, cogs, expenses, ratio float64, products []entity.Prod
 
 		// Calculate each person's share from barista pool
 		totalBaristaPct := 0.0
-		totalBaristaAmount := 0.0
 		for _, p := range people {
 			if p.Role != "owner" {
 				totalBaristaPct += p.SharePct
@@ -311,69 +310,142 @@ func calcFinancials(basis, cogs, expenses, ratio float64, products []entity.Prod
 		if totalBaristaPct == 0 {
 			totalBaristaPct = 100
 		}
+
+		// Tahap 1: hitung share & potongan cuti per barista.
+		// Potongan cuti TIDAK dialihkan ke owner lagi (kebijakan pemilik):
+		// jatah barista cuti dialihkan ke barista yang masuk pada periode ini.
+		totalLeave := 0.0
 		for i := range people {
 			if people[i].Role == "owner" {
-				people[i].GrossAmount = multiOwnerShare
-				people[i].Amount = multiOwnerShare
-				people[i].LeaveReduction = 0
-				people[i].CashbonReduction = 0
-			} else {
-				share := roundIDR(baristaPool * people[i].SharePct / totalBaristaPct)
-				people[i].GrossAmount = share
-				var reduction float64
-				if people[i].IsOnLeave {
-					// Cuti penuh: jatah dialihkan 100% ke Owner
-					reduction = share
-					people[i].LeaveReduction = reduction
-				} else if people[i].LeaveDays > 0 {
-					// Libur sebagian hari: proporsional hari libur terhadap total hari periode
-					leaveDays := people[i].LeaveDays
-					if leaveDays > totalPeriodDays {
-						leaveDays = totalPeriodDays
-					}
-					reduction = roundIDR(share * float64(leaveDays) / float64(totalPeriodDays))
-					if reduction > share {
-						reduction = share
-					}
-					people[i].LeaveReduction = reduction
-				} else {
-					// Hadir penuh: tidak ada potongan libur
-					people[i].LeaveReduction = 0
-				}
-
-				// Kurangi potongan kasbon barista (jika ada)
-				// Pasal 13 Ayat 2: potongan kasbon maks 50% dari bagi hasil.
-				subtotal := share - people[i].LeaveReduction
-				cashbon := people[i].CashbonReduction
-				maxDeduction := roundIDR(subtotal * maxCashbonDeductionPct)
-				if cashbon > maxDeduction {
-					cashbon = maxDeduction
-				}
-				if cashbon > subtotal {
-					cashbon = subtotal
-				}
-				people[i].CashbonReduction = cashbon
-				people[i].Amount = subtotal - cashbon
-				totalBaristaAmount += people[i].Amount
+				continue
 			}
+			share := roundIDR(baristaPool * people[i].SharePct / totalBaristaPct)
+			people[i].GrossAmount = share
+			var reduction float64
+			if people[i].IsOnLeave {
+				// Cuti penuh: seluruh jatah dialihkan ke barista yang masuk.
+				reduction = share
+			} else if people[i].LeaveDays > 0 {
+				// Libur sebagian hari: proporsional hari libur terhadap total hari periode
+				leaveDays := people[i].LeaveDays
+				if leaveDays > totalPeriodDays {
+					leaveDays = totalPeriodDays
+				}
+				reduction = roundIDR(share * float64(leaveDays) / float64(totalPeriodDays))
+				if reduction > share {
+					reduction = share
+				}
+			}
+			people[i].LeaveReduction = reduction
+			totalLeave += reduction
+		}
+
+		// Tahap 2: redistribusi potongan cuti ke barista yang HADIR PENUH
+		// (proporsional SharePct). Barista yang sendiri cuti/libur tidak ikut
+		// menerima redistribusi — kalau ikut, potongan cutinya kembali ke dirinya
+		// sendiri sehingga potongan cuti tidak berfungsi. Bila tidak ada barista
+		// hadir penuh, dana cuti dikembalikan ke kas (SisaKas).
+		remainingLeave := totalLeave
+		if totalLeave > 0 {
+			presentPct := 0.0
+			presentIdx := make([]int, 0, len(people))
+			for i := range people {
+				if people[i].Role == "owner" {
+					continue
+				}
+				if people[i].GrossAmount > 0 && people[i].LeaveReduction <= 0 {
+					presentIdx = append(presentIdx, i)
+					presentPct += people[i].SharePct
+				}
+			}
+			if presentPct <= 0 && len(presentIdx) > 0 {
+				presentPct = float64(len(presentIdx))
+			}
+			for k, idx := range presentIdx {
+				var extra float64
+				if k == len(presentIdx)-1 {
+					// Barista masuk terakhir menyerap sisa pembulatan agar total tepat.
+					extra = remainingLeave
+				} else {
+					denom := presentPct
+					num := people[idx].SharePct
+					if people[idx].SharePct <= 0 {
+						num = 1
+					}
+					extra = roundIDR(totalLeave * num / denom)
+					if extra > remainingLeave {
+						extra = remainingLeave
+					}
+				}
+				if extra < 0 {
+					extra = 0
+				}
+				people[idx].GrossAmount += extra
+				remainingLeave -= extra
+			}
+		}
+
+		// Tahap 3: potongan kasbon barista (maks 50% dari hak setelah cuti).
+		totalBaristaAmount := 0.0
+		totalCashbonBarista := 0.0
+		for i := range people {
+			if people[i].Role == "owner" {
+				continue
+			}
+			subtotal := people[i].GrossAmount - people[i].LeaveReduction
+			if subtotal < 0 {
+				subtotal = 0
+			}
+			cashbon := people[i].CashbonReduction
+			maxDeduction := roundIDR(subtotal * maxCashbonDeductionPct)
+			if cashbon > maxDeduction {
+				cashbon = maxDeduction
+			}
+			if cashbon > subtotal {
+				cashbon = subtotal
+			}
+			if subtotal <= 0 {
+				cashbon = 0
+			}
+			people[i].CashbonReduction = cashbon
+			people[i].Amount = subtotal - cashbon
+			totalBaristaAmount += people[i].Amount
+			totalCashbonBarista += cashbon
 		}
 		result.KeeperAmount = totalBaristaAmount // total jatah barista setelah reduksi
 
-		// Owner also gets leave reductions and cashbon recoveries from baristas (konservasi total bagi hasil)
-		totalReductions := 0.0
-		for _, p := range people {
-			if p.Role != "owner" {
-				totalReductions += p.LeaveReduction + p.CashbonReduction
+		// Tahap 4: owner — tanpa cap 50%, hanya dibatasi hak tersedia.
+		// Potongan kasbon owner tidak menambah/mengurangi pihak lain; nominal
+		// yang tidak dibayarkan kembali ke kas (SisaKas), bukan ke owner.
+		ownerCashbon := 0.0
+		for i := range people {
+			if people[i].Role != "owner" {
+				continue
 			}
-		}
-		if len(people) > 0 {
-			for i := range people {
-				if people[i].Role == "owner" {
-					people[i].Amount = multiOwnerShare + totalReductions
-				}
+			cashbon := people[i].CashbonReduction
+			if cashbon < 0 {
+				cashbon = 0
 			}
-			result.OwnerAmount = multiOwnerShare + totalReductions
+			if multiOwnerShare <= 0 {
+				cashbon = 0
+			} else if cashbon > multiOwnerShare {
+				cashbon = multiOwnerShare
+			}
+			people[i].GrossAmount = multiOwnerShare
+			people[i].LeaveReduction = 0
+			people[i].CashbonReduction = cashbon
+			people[i].Amount = multiOwnerShare - cashbon
+			ownerCashbon += cashbon
 		}
+		// OwnerAmount = hak owner setelah potongan kasbon (payout net). Nominal
+		// potongan sudah dikembalikan ke kas lewat SisaKas, sehingga
+		// owner + barista + sisa == basis tetap konservatif.
+		result.OwnerAmount = multiOwnerShare - ownerCashbon
+
+		// Konservasi: potongan kasbon (barista + owner) dan dana cuti yang tak
+		// tersalurkan kembali ke kas sebagai SisaKas, sehingga
+		// owner + barista + sisa == basis tetap terpenuhi (validateDistribution).
+		result.SisaKas += totalCashbonBarista + ownerCashbon + remainingLeave
 	}
 
 	return result
@@ -445,7 +517,7 @@ func (uc *ProfitSharingUsecase) calcSharing(basis, cogs, expenses, ratio float64
 		// Overall financials without per-person split (people amounts are set
 		// by calcMultiShift to avoid double-assignment).
 		result := calcFinancials(basis, cogs, expenses, ratio, products, ownerPct, nil, taxPct, servicePct, basisType, totalPeriodDays)
-		result.OwnerAmount = ms.Owner
+		result.OwnerAmount = ms.Owner - ms.OwnerCashbon
 		// BUG-038: pada mode multi-shift, jatah barista hanya dihitung per orang
 		// oleh calcMultiShift. Sebelumnya kolom keeper_amount selalu 0 sehingga
 		// daftar periode menampilkan "Jatah Barista Rp 0" walau people punya nilai.
@@ -490,6 +562,9 @@ func (uc *ProfitSharingUsecase) calcSharing(basis, cogs, expenses, ratio float64
 type multiShiftResult struct {
 	Owner          float64
 	SisaKas        float64
+	// OwnerCashbon adalah potongan kasbon pemilik yang tidak dibayarkan pada
+	// periode ini (kembali ke kas). OwnerAmount akhir = Owner - OwnerCashbon.
+	OwnerCashbon   float64
 	Breakdown      []entity.ShiftBreakdown
 	SelisihRevenue float64
 	SelisihCogs    float64
@@ -699,26 +774,41 @@ func (uc *ProfitSharingUsecase) calcMultiShift(shifts []entity.ShiftConfig, star
 		people[j].RemainingBalance = 0 // dihitung caller dari total kasbon vs dipotong
 	}
 
-	// Konservasi total bagi hasil (selaras dengan calcFinancials): Owner juga
-	// menerima pengurangan barista (potongan kasbon & libur) agar hak yang
-	// dipotong dari barista TIDAK hilang dari pembagian. Tanpa ini, potongan
-	// kasbon (mis. Rp150.000) hanya mengurangi barista tanpa menambah Owner.
-	totalReductions := 0.0
+	// Konservasi: potongan kasbon barista TIDAK lagi dialihkan ke owner.
+	// Nominal yang tidak dibayarkan kembali ke kas lewat SisaKas, sehingga
+	// owner + barista + sisa == basis tetap terpenuhi (validateDistribution).
+	totalCashbonBarista := 0.0
 	for j := range people {
 		if people[j].Role != "owner" {
-			totalReductions += people[j].LeaveReduction + people[j].CashbonReduction
+			totalCashbonBarista += people[j].CashbonReduction
 		}
 	}
-	out.Owner += totalReductions
 
+	// Owner: tanpa cap 50% (kebijakan pemilik), hanya dibatasi hak tersedia.
+	// Sisa kasbon owner yang tidak terpotong dibawa sebagai RemainingBalance.
+	ownerCashbon := 0.0
 	for i := range people {
-		if people[i].Role == "owner" {
-			people[i].GrossAmount = out.Owner
-			people[i].Amount = out.Owner
-			people[i].LeaveReduction = 0
-			people[i].CashbonReduction = 0
+		if people[i].Role != "owner" {
+			continue
 		}
+		cashbon := people[i].CashbonReduction
+		if cashbon < 0 {
+			cashbon = 0
+		}
+		if out.Owner <= 0 {
+			cashbon = 0
+		} else if cashbon > out.Owner {
+			cashbon = out.Owner
+		}
+		people[i].GrossAmount = out.Owner
+		people[i].LeaveReduction = 0
+		people[i].CashbonReduction = cashbon
+		people[i].Amount = out.Owner - cashbon
+		people[i].RemainingBalance = 0
+		ownerCashbon += cashbon
 	}
+	out.SisaKas += totalCashbonBarista + ownerCashbon
+	out.OwnerCashbon = ownerCashbon
 
 	breakdown := make([]entity.ShiftBreakdown, len(shifts))
 	for i, s := range shifts {
@@ -765,7 +855,7 @@ func (uc *ProfitSharingUsecase) calcMultiShift(shifts []entity.ShiftConfig, star
 func settlePeriodCashbons(tx *gorm.DB, periodID uint, people []entity.ProfitSharingPerson, cashbons []entity.BaristaCashbon) error {
 	for i := range people {
 		p := &people[i]
-		if p.Role != "barista" || p.CashbonReduction <= 0 {
+		if p.CashbonReduction <= 0 {
 			continue
 		}
 		remaining := p.CashbonReduction
@@ -787,14 +877,20 @@ func settlePeriodCashbons(tx *gorm.DB, periodID uint, people []entity.ProfitShar
 				newBalance = 0
 				status = "settled"
 			}
-			if err := tx.Model(&models.BaristaCashbon{}).Where("id = ?", cb.ID).Updates(map[string]interface{}{
+			updates := map[string]interface{}{
 				"status":                status,
 				"period_id":             periodID,
-				"person_id":             p.ID,
 				"remaining_balance":     newBalance,
 				"period_settled_amount": applied,
 				"updated_at":            time.Now(),
-			}).Error; err != nil {
+			}
+			// PersonID hanya diisi untuk barista (PK tabel baristas). Kasbon
+			// owner tidak punya baris baristas, jadi jangan ditimpa dengan ID
+			// baris profit_sharing_people (BUG-049).
+			if cb.RecipientType != "owner" {
+				updates["person_id"] = p.ID
+			}
+			if err := tx.Model(&models.BaristaCashbon{}).Where("id = ?", cb.ID).Updates(updates).Error; err != nil {
 				return err
 			}
 			remaining -= applied
@@ -869,20 +965,23 @@ func (uc *ProfitSharingUsecase) voidProfitSharingJournals(tx *gorm.DB, periodID,
 		}
 	}
 
-	// Void pembayaran owner (reference terpisah).
+	// Void pembayaran owner (reference terpisah, bisa lebih dari satu bila
+	// terdapat beberapa penerima non-barista — suffix :person:<id>).
 	ownerRef := fmt.Sprintf("profit-sharing-owner:%d", periodID)
-	if id, err := uc.cashBookRepo.FindIDByReference(ownerRef, outletID); err == nil && id > 0 {
-		if err := outboxRepo.Create(&entity.EventOutbox{
-			EventType:     "profit_sharing.owner_void",
-			ReferenceType: "profit_sharing_owner",
-			ReferenceID:   id,
-			Payload: mustMarshal(map[string]interface{}{
-				"cash_book_id": id,
-				"period_id":    periodID,
-			}),
-			Status: "pending",
-		}); err != nil {
-			return err
+	if ownerIDs, err := uc.cashBookRepo.FindIDsByReferencePrefix(ownerRef, outletID); err == nil {
+		for _, id := range ownerIDs {
+			if err := outboxRepo.Create(&entity.EventOutbox{
+				EventType:     "profit_sharing.owner_void",
+				ReferenceType: "profit_sharing_owner",
+				ReferenceID:   id,
+				Payload: mustMarshal(map[string]interface{}{
+					"cash_book_id": id,
+					"period_id":    periodID,
+				}),
+				Status: "pending",
+			}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -946,8 +1045,16 @@ func cashbonOutstanding(cb entity.BaristaCashbon) float64 {
 // matchesBarista mencocokkan catatan kasbon dengan barista terkait secara aman.
 // Menghindari bug 0 == 0 saat person ID masih 0 (preview/draft), serta mendukung
 // pencocokan nama secara case-insensitive dan whitespace-trimmed.
+// Kasbon bertipe owner hanya cocok dengan baris owner (dan sebaliknya) agar
+// potongan tidak tertukar antar peran.
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 func matchesBarista(cb entity.BaristaCashbon, person entity.ProfitSharingPerson) bool {
+	if cb.RecipientType == "owner" {
+		return person.Role == "owner"
+	}
+	if person.Role == "owner" {
+		return false
+	}
 	// BUG-017: PersonID (PK baristas) adalah tautan stabil, nama hanya fallback.
 	// Jeda nama yang diubah tidak memutus tautan kasbon historis.
 	if cb.PersonID > 0 && person.PersonID > 0 && cb.PersonID == person.PersonID {
@@ -1061,7 +1168,7 @@ func (uc *ProfitSharingUsecase) calculatePeriod(start, end string, outletID uint
 	if len(people) > 0 {
 		pendingCashbons, _ := uc.cashbonRepo.FindOutstandingByOutlet(outletID)
 		for i := range people {
-			if people[i].Role == "barista" {
+			if people[i].Role == "barista" || people[i].Role == "owner" {
 				var personCashbons []entity.BaristaCashbon
 				var totalCashbon float64
 				for _, cb := range pendingCashbons {
@@ -1665,7 +1772,14 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 			if p.Role != "barista" {
 				// Pembayaran owner memakai reference sendiri agar jurnalnya bisa
 				// di-void tepat saat periode dihitung ulang (BUG-013).
-				personRef = ownerRef
+				// Suffix :person: menjaga keunikan bila ada lebih dari satu
+				// penerima non-barista (unique index ux_cash_books_reference
+				// menolak reference duplikat).
+				personSuffix := p.PersonID
+				if personSuffix == 0 {
+					personSuffix = uint(i + 1)
+				}
+				personRef = fmt.Sprintf("%s:person:%d", ownerRef, personSuffix)
 			} else {
 				// BUG-031: setiap barista pakai reference unik agar unique index
 				// ux_cash_books_reference tidak menolak entri ke-2 dan seterusnya
@@ -1907,7 +2021,7 @@ func (uc *ProfitSharingUsecase) Recalculate(id uint, ratio float64, outletID ...
 	}
 	outstandingCashbons, _ := uc.cashbonRepo.FindOutstandingByOutlet(effectiveOutlet)
 	for i := range people {
-		if people[i].Role == "barista" {
+		if people[i].Role == "barista" || people[i].Role == "owner" {
 			var totalCashbon float64
 			for _, cb := range outstandingCashbons {
 				if matchesBarista(cb, people[i]) {

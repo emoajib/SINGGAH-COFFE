@@ -38,12 +38,18 @@ func cashbonRef(cashbonID uint) string {
 }
 
 // cashbonOutbox membuat event outbox PSAK untuk perubahan kasbon (BUG-013).
-// Handler PSAK mencatat kasbon sebagai piutang karyawan (DR 1106 / CR Kas).
+// Handler PSAK mencatat kasbon barista sebagai piutang karyawan
+// (DR 1106 / CR Kas) dan kasbon owner sebagai prive langsung
+// (DR 3103 / CR Kas) — lihat recipient_type di payload.
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 func cashbonOutbox(tx *gorm.DB, eventType string, c *entity.BaristaCashbon) error {
 	date := c.CashbonDate
 	if date.IsZero() {
 		date = time.Now()
+	}
+	recipient := c.RecipientType
+	if recipient == "" {
+		recipient = "barista"
 	}
 	return postgres.NewOutboxRepository(tx).Create(&entity.EventOutbox{
 		EventType:     eventType,
@@ -52,6 +58,7 @@ func cashbonOutbox(tx *gorm.DB, eventType string, c *entity.BaristaCashbon) erro
 		Payload: mustMarshal(map[string]interface{}{
 			"id":             c.ID,
 			"barista_name":   c.BaristaName,
+			"recipient_type": recipient,
 			"amount":         c.Amount,
 			"payment_method": c.PaymentMethod,
 			"outlet_id":      c.OutletID,
@@ -83,7 +90,11 @@ func syncCashbonToCashBook(cashBookRepo repository.CashBookRepository, c *entity
 		if date.IsZero() {
 			date = time.Now()
 		}
-		desc := fmt.Sprintf("Kasbon Barista: %s", c.BaristaName)
+		label := "Kasbon Barista"
+		if c.RecipientType == "owner" {
+			label = "Kasbon Pemilik"
+		}
+		desc := fmt.Sprintf("%s: %s", label, c.BaristaName)
 		if c.Reason != "" {
 			desc += " (" + c.Reason + ")"
 		}
@@ -107,6 +118,14 @@ func (uc *CashbonUsecase) Create(c *entity.BaristaCashbon, outletID uint) (*enti
 	}
 	if c.Amount <= 0 {
 		return nil, domainErrors.NewInvalidInputError("nominal kasbon harus lebih dari 0")
+	}
+	// Jenis penerima: barista (piutang karyawan, cap 50%) atau owner
+	// (prive langsung, tanpa cap persentase — lihat BUG_REGISTRY BUG-049).
+	if c.RecipientType == "" {
+		c.RecipientType = "barista"
+	}
+	if c.RecipientType != "barista" && c.RecipientType != "owner" {
+		return nil, domainErrors.NewInvalidInputError("jenis penerima kasbon tidak valid (barista/owner)")
 	}
 	// Plafon via setting (default: 500rb/request, 2jt outstanding).
 	maxReq := 500000.0
@@ -150,8 +169,9 @@ func (uc *CashbonUsecase) Create(c *entity.BaristaCashbon, outletID uint) (*enti
 		c.Status = "pending"
 	}
 	// BUG-017: resolve PersonID dari nama barista agar tautan stabil
-	// meski nama barista diubah nanti.
-	if c.PersonID == 0 {
+	// meski nama barista diubah nanti. Owner tidak terdaftar di tabel baristas,
+	// jadi PersonID sengaja dibiarkan 0 dan pencocokan memakai recipient_type.
+	if c.RecipientType != "owner" && c.PersonID == 0 {
 		if b, err := uc.baristaRepo.FindByName(outletID, c.BaristaName); err == nil {
 			c.PersonID = b.ID
 		}

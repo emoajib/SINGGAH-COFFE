@@ -987,3 +987,59 @@ export const apiLong = axios.create({
 | apiLong instance for PDF timeout | ✅ PATTERN EXISTS | Standard axios.create pattern |
 | CashBook sync idempotent via reference | ✅ VERIFIED | `expense_usecase.go:44`, `cash_book_usecase.go:112` |
 | Protected categories prevent editing | ⚠️ NEEDS IMPLEMENTATION | E4 fix required |
+
+---
+
+## ATURAN KASBON & CUTI (revisi 2026-12-11 — BUG-049)
+
+Berlaku untuk pemilik (owner) **dan** barista. Sumber kebenaran implementasi:
+`backend/internal/usecase/profit_sharing_usecase.go` (`calcFinancials`, `calcMultiShift`,
+`settlePeriodCashbons`, `matchesBarista`), `backend/internal/usecase/cashbon_usecase.go`,
+`backend/internal/psak/journal_handler.go` (`postCashbonJournal`).
+
+### 1. Jenis penerima kasbon (`barista_cashbons.recipient_type`)
+
+| recipient_type | Sifat akuntansi | Jurnal saat kasbon diambil | Potongan saat bagi hasil |
+|---|---|---|---|
+| `barista` (default) | Piutang karyawan `1106` | `DR 1106 / CR 1101` (atau `1104` bila transfer) | Maks **50%** dari hak barista (Pasal 13 Ayat 2) |
+| `owner` | Prive langsung `3103` (UMKM perorangan, tanpa surat pernyataan piutang) | `DR 3103 / CR 1101` (atau `1104`) | **Tanpa cap persentase**, dibatasi hak owner tersedia |
+
+- Data lama tanpa `recipient_type` dianggap `barista`.
+- Kasbon owner **tidak** menyentuh akun `1106`. Akun `1107 Piutang Pemilik` **dibatalkan**.
+- `person_id` sengaja `0` untuk kasbon owner (owner bukan baris di tabel `baristas`);
+  pencocokan memakai `recipient_type` ↔ `profit_sharing_people.role`.
+- Plafon kasbon per-request/outstanding tetap berlaku untuk owner (kebijakan pemilik).
+- `cashbon.settled` **tidak** diemit untuk owner — prive sudah terdebit saat pengambilan.
+
+### 2. Konservasi kas (net settlement)
+
+Potongan kasbon adalah **kompensasi**, bukan kas masuk baru:
+
+```
+owner + barista + sisa_kas == basis_dibagikan   (toleransi Rp 2, validateDistribution)
+```
+
+- `result.OwnerAmount` = hak owner **setelah** potongan kasbon (payout net).
+- `result.SisaKas` menampung: sisa pembulatan + potongan kasbon barista + potongan kasbon
+  owner + dana cuti yang tidak tersalurkan.
+- Potongan kasbon **tidak pernah** menambah/mengurangi jatah pihak lain.
+
+### 3. Cuti / libur barista (single-pool)
+
+- Cuti penuh: `leave_reduction = gross share`; libur sebagian hari: proporsional
+  `hari_libur / total_hari_periode`.
+- Dana cuti dialihkan ke **barista yang hadir penuh** pada periode itu (proporsional
+  `share_pct`, sisa pembulatan ke penerima terakhir). Bila tidak ada barista hadir penuh,
+  dana cuti masuk `SisaKas`.
+- Di mode multi-shift (`calcMultiShift`), pembagian equal-split per hari otomatis
+  hanya ke barista yang hadir, sehingga `leave_reduction` selalu `0`.
+
+### 4. Pengaruh ke UI
+
+- Form kasbon punya toggle **Barista / Owner (Pemilik)**; kasbon owner otomatis
+  memakai nama owner periode.
+- Tabel & cetak menampilkan potongan kasbon per orang (bukan lagi "+ pemulihan ke owner").
+- Label `SisaKas`: **"Sisa kas & potongan kasbon yang kembali ke kas"**.
+- Kolom "Jatah Normal" memakai `gross_amount` dari backend (bukan rekonstruksi
+  `amount + leave + kasbon`).
+

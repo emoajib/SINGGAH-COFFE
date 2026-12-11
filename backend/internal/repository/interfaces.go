@@ -251,6 +251,9 @@ type CashBookRepository interface {
 	ExistsByReference(ref string, outletID ...uint) (bool, error)
 	// FindIDByReference mengembalikan ID entri Buku Kas pertama dengan reference tertentu.
 	FindIDByReference(ref string, outletID ...uint) (uint, error)
+	// FindIDsByReferencePrefix mengembalikan semua ID Buku Kas dengan awalan
+	// reference tertentu (dipakai void pembayaran owner per-orang).
+	FindIDsByReferencePrefix(prefix string, outletID ...uint) ([]uint, error)
 	DeleteByReference(ref string, outletID ...uint) (int64, error)
 	ExistsByProfitSharingPeriod(periodID uint, outletID ...uint) (bool, error)
 	DeleteByProfitSharingPeriod(periodID uint, outletID ...uint) (int64, error)

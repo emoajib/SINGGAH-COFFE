@@ -269,6 +269,8 @@ export default function ProfitSharing() {
   // Cashbon Modal state
   const [showCashbonModal, setShowCashbonModal] = useState(false)
   const [cashbonBaristaName, setCashbonBaristaName] = useState("")
+  // Jenis penerima kasbon: barista (piutang karyawan) atau owner (prive).
+  const [cashbonRecipient, setCashbonRecipient] = useState<'barista' | 'owner'>('barista')
   const [cashbonDate, setCashbonDate] = useState(() => new Date().toISOString().split('T')[0])
   const [cashbonAmount, setCashbonAmount] = useState<number>(0)
   const [cashbonReason, setCashbonReason] = useState("")
@@ -548,19 +550,24 @@ export default function ProfitSharing() {
   }
 
   // Vetted by AI - Manual Review Required by Senior Engineer/Manager
-  // getPeoplePayload menyelaraskan kasbon pending barista ke payload people
-  // agar preview dan draft selalu membawa kasbon aktif yang belum lunas.
+  // getPeoplePayload menyelaraskan kasbon pending ke payload people agar preview
+  // dan draft selalu membawa kasbon aktif yang belum lunas. Kasbon bertipe owner
+  // (prive) hanya menempel ke baris owner; kasbon barista hanya ke barista
+  // bernama sama (BUG-049).
   const getPeoplePayload = () => {
     return people.map(p => {
-      if (p.role === 'barista') {
-        const pCashbons = pendingCashbons.filter(c => c.barista_name.toLowerCase().trim() === p.name.toLowerCase().trim())
-        const total = pCashbons.reduce((s, c) => s + c.amount, 0)
-        return {
-          ...p,
-          cashbon_reduction: total > 0 ? total : (p.cashbon_reduction || 0),
-        }
+      const isOwnerRow = p.role === 'owner'
+      const pCashbons = pendingCashbons.filter(c => {
+        const isOwnerCashbon = (c.recipient_type || 'barista') === 'owner'
+        if (isOwnerRow) return isOwnerCashbon
+        if (isOwnerCashbon) return false
+        return c.barista_name.toLowerCase().trim() === p.name.toLowerCase().trim()
+      })
+      const total = pCashbons.reduce((s, c) => s + c.amount, 0)
+      return {
+        ...p,
+        cashbon_reduction: total > 0 ? total : (p.cashbon_reduction || 0),
       }
-      return p
     })
   }
 
@@ -619,9 +626,15 @@ export default function ProfitSharing() {
   }
 
   // Cashbon actions
+  const ownerPersonName = useMemo(
+    () => people.find(p => p.role === 'owner')?.name || 'Owner',
+    [people]
+  )
+
   const handleCreateCashbon = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!cashbonBaristaName.trim()) {
+    const recipientName = cashbonRecipient === 'owner' ? ownerPersonName.trim() : cashbonBaristaName.trim()
+    if (!recipientName) {
       toast({ title: "Error", description: "Pilih atau ketik nama barista", variant: "error" })
       return
     }
@@ -631,15 +644,21 @@ export default function ProfitSharing() {
     }
     try {
       await createCashbonMutation.mutateAsync({
-        barista_name: cashbonBaristaName.trim(),
+        recipient_type: cashbonRecipient,
+        barista_name: recipientName,
         cashbon_date: cashbonDate,
         amount: Number(cashbonAmount),
         payment_method: cashbonMethod,
         reason: cashbonReason.trim() || undefined,
       })
-      toast({ title: "Berhasil", description: `Kasbon sebesar Rp ${formatNumber(cashbonAmount)} untuk ${cashbonBaristaName} berhasil dicatat`, variant: "success" })
+      toast({
+        title: "Berhasil",
+        description: `Kasbon ${cashbonRecipient === 'owner' ? 'pemilik (prive)' : 'barista'} sebesar Rp ${formatNumber(cashbonAmount)} untuk ${recipientName} berhasil dicatat`,
+        variant: "success",
+      })
       setShowCashbonModal(false)
       setCashbonBaristaName("")
+      setCashbonRecipient('barista')
       setCashbonAmount(0)
       setCashbonReason("")
     } catch (err: any) {
@@ -708,9 +727,9 @@ export default function ProfitSharing() {
       const isOwner = person.role === 'owner'
       const leaveRed = person.leave_reduction || 0
       const cashbonRed = person.cashbon_reduction || 0
-      const normalShare = isOwner
-        ? (person.amount - totalBaristaLeaveReductions - totalBaristaCashbonReductions)
-        : (person.gross_amount ?? (person.amount + leaveRed + cashbonRed))
+      // Bruto = hak sebelum potongan. gross_amount kini diisi backend untuk
+      // owner maupun barista; fallback rekonstruksi hanya untuk data lama.
+      const normalShare = person.gross_amount ?? (person.amount + leaveRed + cashbonRed)
 
       const attendText = isOwner
         ? '-'
@@ -725,17 +744,17 @@ export default function ProfitSharing() {
           <td style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: center;">${idx + 1}</td>
           <td style="border: 1px solid #cbd5e1; padding: 6px 8px;">
             ${escapeHtml(person.name)} <span style="font-size: 8pt; color: #475569; text-transform: uppercase;">(${isOwner ? 'Owner' : 'Barista'})</span>
-            ${isOwner && totalBaristaLeaveReductions > 0 ? `<div style="font-size: 7.5pt; color: #0284c7;">+Rp ${formatNumber(totalBaristaLeaveReductions)} (libur barista)</div>` : ''}
-            ${isOwner && totalBaristaCashbonReductions > 0 ? `<div style="font-size: 7.5pt; color: #16a34a;">+Rp ${formatNumber(totalBaristaCashbonReductions)} (pemulihan kasbon barista)</div>` : ''}
+            ${!isOwner && leaveRed > 0 ? `<div style="font-size: 7.5pt; color: #0284c7;">potongan cuti dialihkan ke barista yang masuk</div>` : ''}
+            ${isOwner && cashbonRed > 0 ? `<div style="font-size: 7.5pt; color: #dc2626;">kasbon pemilik (prive) dipotong dari hak owner</div>` : ''}
           </td>
           <td style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right;">${person.share_pct}%</td>
           <td style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: center;">${attendText}</td>
           <td style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right;">${formatNumber(normalShare)}</td>
-          <td style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right; color: ${leaveRed > 0 ? '#dc2626' : isOwner && totalBaristaLeaveReductions > 0 ? '#0284c7' : '#64748b'};">
-            ${leaveRed > 0 ? `-${formatNumber(leaveRed)}` : isOwner && totalBaristaLeaveReductions > 0 ? `+${formatNumber(totalBaristaLeaveReductions)}` : '0'}
+          <td style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right; color: ${leaveRed > 0 ? '#dc2626' : '#64748b'};">
+            ${leaveRed > 0 ? `-${formatNumber(leaveRed)}` : '0'}
           </td>
-          <td style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right; color: ${cashbonRed > 0 ? '#dc2626' : isOwner && totalBaristaCashbonReductions > 0 ? '#16a34a' : '#64748b'};">
-            ${cashbonRed > 0 ? `-${formatNumber(cashbonRed)}` : isOwner && totalBaristaCashbonReductions > 0 ? `+${formatNumber(totalBaristaCashbonReductions)}` : '0'}
+          <td style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right; color: ${cashbonRed > 0 ? '#dc2626' : '#64748b'};">
+            ${cashbonRed > 0 ? `-${formatNumber(cashbonRed)}` : '0'}
           </td>
           <td style="border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right; font-weight: bold; color: ${isOwner ? '#1e40af' : '#047857'};">
             Rp ${formatNumber(person.amount)}
@@ -751,8 +770,8 @@ export default function ProfitSharing() {
           <tr>
             <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: center;">${idx + 1}</td>
             <td style="border: 1px solid #cbd5e1; padding: 5px 8px;">${c.cashbon_date || '-'}</td>
-            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; font-weight: bold;">${escapeHtml(c.barista_name)}</td>
-            <td style="border: 1px solid #cbd5e1; padding: 5px 8px;">${escapeHtml(c.reason || 'Kasbon Pribadi Barista')}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; font-weight: bold;">${escapeHtml(c.barista_name)}${(c.recipient_type || 'barista') === 'owner' ? ' <span style="font-size: 7.5pt; color: #1d4ed8;">(Owner)</span>' : ''}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 5px 8px;">${escapeHtml(c.reason || ((c.recipient_type || 'barista') === 'owner' ? 'Kasbon Pemilik (Prive)' : 'Kasbon Pribadi Barista'))}</td>
             <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: center;">${c.payment_method || 'Cash'}</td>
             <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: right; color: #dc2626; font-weight: bold;">Rp ${formatNumber(c.amount)}</td>
             <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: center; color: #16a34a; font-weight: bold;">Lunas Terpotong</td>
@@ -842,6 +861,7 @@ export default function ProfitSharing() {
             <div class="meta-item"><span class="meta-lbl">Tanggal Terbit:</span><span class="meta-val">${printDate}</span></div>
             <div class="meta-item"><span class="meta-lbl">Basis Perhitungan:</span><span class="meta-val">${isGross ? 'Laba Kotor (Gross Margin)' : 'Laba Bersih (Net Profit)'}</span></div>
             <div class="meta-item"><span class="meta-lbl">Kasbon Terpotong:</span><span class="meta-val" style="color: #dc2626;">Rp ${formatNumber(totalBaristaCashbonReductions)}</span></div>
+            <div class="meta-item"><span class="meta-lbl">Potongan Cuti Dialihkan:</span><span class="meta-val" style="color: #0369a1;">Rp ${formatNumber(totalBaristaLeaveReductions)}</span></div>
           </div>
         </div>
 
@@ -910,7 +930,7 @@ export default function ProfitSharing() {
         </table>
 
         ${cashbonRowsHtml ? `
-          <div class="sec-header">3. Rincian Kasbon Barista (Dipotongkan dari Bagi Hasil & Dipulihkan ke Owner)</div>
+          <div class="sec-header">3. Rincian Kasbon (Dipotongkan dari Bagi Hasil &amp; Kembali ke Kas)</div>
           <table>
             <thead>
               <tr>
@@ -1189,7 +1209,7 @@ export default function ProfitSharing() {
       {/* Top Header & Tab Switcher */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Bagi Hasil & Kasbon Barista</h1>
+          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Bagi Hasil & Kasbon</h1>
           <p className="text-sm text-gray-500">Hitung keuntungan owner, potongan kasbon barista, dan serah terima kas</p>
         </div>
         <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-xl border border-slate-200 shadow-sm">
@@ -1255,7 +1275,7 @@ export default function ProfitSharing() {
                 <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                 <div>
                   <h4 className="text-sm font-bold text-amber-950">
-                    Terdapat {pendingCashbons.length} Kasbon Barista Aktif (Total Rp {formatNumber(totalPendingCashbon)})
+                    Terdapat {pendingCashbons.length} Kasbon Aktif (Barista & Pemilik, Total Rp {formatNumber(totalPendingCashbon)})
                   </h4>
                   <p className="text-xs text-amber-800/90 mt-0.5">
                     Kasbon ini otomatis memotong jatah bagi hasil barista saat Anda menghitung preview atau menyinkronkan draft bagi hasil.
@@ -1298,7 +1318,7 @@ export default function ProfitSharing() {
                   className="text-xs gap-1 border-slate-300"
                 >
                   <Wallet className="w-3.5 h-3.5 text-amber-600" />
-                  + Catat Kasbon Barista
+                  + Catat Kasbon
                 </Button>
               </CardTitle>
             </CardHeader>
@@ -1489,10 +1509,15 @@ export default function ProfitSharing() {
                   {people.map((person, index) => {
                     const isOwner = person.role === 'owner'
 
-                    // Check if this barista has active pending cashbon
-                    const baristaPendingCashbon = !isOwner
-                      ? pendingCashbons.filter(c => c.barista_name.toLowerCase().trim() === person.name.toLowerCase().trim())
-                      : []
+                    // Check if this person has active pending cashbon. Kasbon
+                    // owner (prive) ditampilkan di baris owner, kasbon barista
+                    // hanya di barista bersangkutan (BUG-049).
+                    const ownerCashbon = (c: BaristaCashbon) => (c.recipient_type || 'barista') === 'owner'
+                    const baristaPendingCashbon = isOwner
+                      ? pendingCashbons.filter(ownerCashbon)
+                      : pendingCashbons.filter(c =>
+                          !ownerCashbon(c) && c.barista_name.toLowerCase().trim() === person.name.toLowerCase().trim()
+                        )
                     const baristaPendingTotal = baristaPendingCashbon.reduce((s, c) => s + c.amount, 0)
 
                     return (
@@ -1928,7 +1953,7 @@ export default function ProfitSharing() {
 
             <div className="bg-gradient-to-br from-indigo-900 to-slate-900 p-5 rounded-2xl shadow-sm text-white flex flex-col justify-between">
               <div>
-                <span className="text-xs font-bold text-indigo-200 uppercase tracking-wider">Catat Kasbon Barista</span>
+                <span className="text-xs font-bold text-indigo-200 uppercase tracking-wider">Catat Kasbon</span>
                 <p className="text-sm text-slate-200 mt-1">Catat kasbon baru dengan metode Kas Laci (Tunai) atau Transfer</p>
               </div>
               <div className="mt-4">
@@ -1936,7 +1961,7 @@ export default function ProfitSharing() {
                   onClick={() => setShowCashbonModal(true)}
                   className="w-full bg-indigo-500 hover:bg-indigo-600 text-white font-bold gap-2 text-xs"
                 >
-                  <PlusCircle className="w-4 h-4" /> + Catat Kasbon Barista
+                  <PlusCircle className="w-4 h-4" /> + Catat Kasbon
                 </Button>
               </div>
             </div>
@@ -1947,7 +1972,7 @@ export default function ProfitSharing() {
             <CardHeader className="pb-3 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <CardTitle className="text-base font-bold flex items-center gap-2">
                 <Wallet className="w-5 h-5 text-primary" />
-                Daftar Catatan Kasbon Barista
+                Daftar Catatan Kasbon
               </CardTitle>
               <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg">
                 <button
@@ -2005,9 +2030,12 @@ export default function ProfitSharing() {
                             <td className="py-3 px-3 font-medium text-slate-700 whitespace-nowrap">{cb.cashbon_date}</td>
                             <td className="py-3 px-3">
                               <span className="font-bold text-slate-900">{cb.barista_name}</span>
+                              <span className={`ml-1.5 inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold ${(cb.recipient_type || 'barista') === 'owner' ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-600'}`}>
+                                {(cb.recipient_type || 'barista') === 'owner' ? 'Owner (Prive)' : 'Barista'}
+                              </span>
                             </td>
                             <td className="py-3 px-3 text-slate-600">
-                              {cb.reason || <span className="text-slate-400 italic">Kasbon Barista</span>}
+                              {cb.reason || <span className="text-slate-400 italic">Kasbon {(cb.recipient_type || 'barista') === 'owner' ? 'Pemilik' : 'Barista'}</span>}
                             </td>
                             <td className="py-3 px-3 text-center">
                               <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${cb.payment_method === 'Cash' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'}`}>
@@ -2278,6 +2306,10 @@ export default function ProfitSharing() {
         const totalBaristaCashbonReductions = effectivePeople.reduce(
           (sum, p) => sum + (p.role !== 'owner' ? (p.cashbon_reduction || 0) : 0), 0
         )
+        // Potongan kasbon pemilik (prive) — mengurangi payout owner & kembali ke kas.
+        const ownerCashbonTotal = effectivePeople.reduce(
+          (sum, p) => sum + (p.role === 'owner' ? (p.cashbon_reduction || 0) : 0), 0
+        )
 
         return (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setDetailPeriod(null)}>
@@ -2387,6 +2419,7 @@ export default function ProfitSharing() {
                     <p className="text-lg font-extrabold text-emerald-900 mt-0.5">Rp {formatNumber(getBaristaTotal(detailPeriod))}</p>
                     <span className="text-[11px] text-emerald-700">
                       {totalBaristaCashbonReductions > 0 ? `Sudah dipotong kasbon Rp ${formatNumber(totalBaristaCashbonReductions)}` : 'Tanpa potongan kasbon'}
+                      {totalBaristaLeaveReductions > 0 ? ` • redistribusi cuti Rp ${formatNumber(totalBaristaLeaveReductions)}` : ''}
                     </span>
                   </div>
 
@@ -2394,7 +2427,7 @@ export default function ProfitSharing() {
                     <span className="text-xs font-bold text-blue-800 uppercase tracking-wider block">Total Bagian Owner</span>
                     <p className="text-lg font-extrabold text-blue-900 mt-0.5">Rp {formatNumber(getOwnerTotal(detailPeriod))}</p>
                     <span className="text-[11px] text-blue-700">
-                      {totalBaristaCashbonReductions > 0 ? `Termasuk pemulihan kasbon Rp ${formatNumber(totalBaristaCashbonReductions)}` : 'Porsi murni'}
+                      {ownerCashbonTotal > 0 ? `Setelah potong kasbon pemilik Rp ${formatNumber(ownerCashbonTotal)}` : 'Porsi murni'}
                     </span>
                   </div>
                 </div>
@@ -2428,9 +2461,8 @@ export default function ProfitSharing() {
                             const isOwner = person.role === 'owner'
                             const leaveRed = person.leave_reduction || 0
                             const cashbonRed = person.cashbon_reduction || 0
-                            const normalShare = isOwner
-                              ? (person.amount - totalBaristaLeaveReductions - totalBaristaCashbonReductions)
-                              : (person.gross_amount ?? (person.amount + leaveRed + cashbonRed))
+                            // gross_amount kini diisi backend untuk owner & barista.
+                            const normalShare = person.gross_amount ?? (person.amount + leaveRed + cashbonRed)
                             const isMyShare = readOnly && !isOwner && userName !== "" && person.name.trim().toLowerCase() === userName
 
                             return (
@@ -2447,14 +2479,14 @@ export default function ProfitSharing() {
                                       </span>
                                     )}
                                   </div>
-                                  {isOwner && totalBaristaCashbonReductions > 0 && (
-                                    <span className="text-[10px] text-emerald-600 block mt-0.5">
-                                      Termasuk +Rp {formatNumber(totalBaristaCashbonReductions)} dari kasbon barista yang dipulihkan
+                                  {isOwner && ownerCashbonTotal > 0 && (
+                                    <span className="text-[10px] text-rose-600 block mt-0.5">
+                                      Kasbon pemilik Rp {formatNumber(ownerCashbonTotal)} dipotong dari hak owner &amp; kembali ke kas
                                     </span>
                                   )}
-                                  {isOwner && totalBaristaLeaveReductions > 0 && (
+                                  {!isOwner && leaveRed > 0 && (
                                     <span className="text-[10px] text-blue-600 block mt-0.5">
-                                      Termasuk +Rp {formatNumber(totalBaristaLeaveReductions)} dari potongan libur barista
+                                      Potongan cuti dialihkan ke barista yang masuk
                                     </span>
                                   )}
                                 </td>
@@ -2466,8 +2498,6 @@ export default function ProfitSharing() {
                                 <td className="text-right py-2.5 px-3">
                                   {leaveRed > 0 ? (
                                     <span className="text-rose-600 font-semibold">-{formatNumber(leaveRed)}</span>
-                                  ) : isOwner && totalBaristaLeaveReductions > 0 ? (
-                                    <span className="text-blue-600 font-semibold">+{formatNumber(totalBaristaLeaveReductions)}</span>
                                   ) : (
                                     <span className="text-slate-400">0</span>
                                   )}
@@ -2475,8 +2505,6 @@ export default function ProfitSharing() {
                                 <td className="text-right py-2.5 px-3">
                                   {cashbonRed > 0 ? (
                                     <span className="text-rose-600 font-bold">-{formatNumber(cashbonRed)}</span>
-                                  ) : isOwner && totalBaristaCashbonReductions > 0 ? (
-                                    <span className="text-emerald-600 font-bold">+{formatNumber(totalBaristaCashbonReductions)}</span>
                                   ) : (
                                     <span className="text-slate-400">0</span>
                                   )}
@@ -2497,14 +2525,20 @@ export default function ProfitSharing() {
                 )}
 
                 {/* Sub-table for deducted cashbons */}
-                {totalBaristaCashbonReductions > 0 && (
+                {(totalBaristaCashbonReductions > 0 || ownerCashbonTotal > 0) && (
                   <div className="bg-amber-50/60 p-4 rounded-xl border border-amber-200">
                     <h4 className="text-xs font-bold text-amber-900 uppercase tracking-wider mb-2 flex items-center gap-1.5">
                       <Wallet className="w-4 h-4 text-amber-700" />
-                      Rincian Kasbon Barista yang Terpotong pada Periode Ini:
+                      Rincian Kasbon yang Terpotong pada Periode Ini:
                     </h4>
                     <p className="text-xs text-amber-800">
-                      Total kasbon sebesar <strong>Rp {formatNumber(totalBaristaCashbonReductions)}</strong> telah memotong hak barista dan masuk ke penerimaan Owner untuk menggantikan uang toko yang sebelumnya diambil.
+                      {totalBaristaCashbonReductions > 0 && (
+                        <>Kasbon barista <strong>Rp {formatNumber(totalBaristaCashbonReductions)}</strong> telah memotong hak barista. </>
+                      )}
+                      {ownerCashbonTotal > 0 && (
+                        <>Kasbon pemilik <strong>Rp {formatNumber(ownerCashbonTotal)}</strong> telah memotong hak owner. </>
+                      )}
+                      Dana kasbon yang tidak dibayarkan <strong>kembali ke kas</strong> (Sisa Kas), bukan menambah jatah owner.
                     </p>
                   </div>
                 )}
@@ -2632,6 +2666,10 @@ export default function ProfitSharing() {
         const totalBaristaCashbonReductions = (preview.calculation.people || []).reduce(
           (sum, p) => sum + (p.role !== 'owner' ? (p.cashbon_reduction || 0) : 0), 0
         )
+        // Potongan kasbon pemilik (prive) — mengurangi payout owner & kembali ke kas.
+        const ownerCashbonTotal = (preview.calculation.people || []).reduce(
+          (sum, p) => sum + (p.role === 'owner' ? (p.cashbon_reduction || 0) : 0), 0
+        )
 
         return (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={() => setShowPreview(false)}>
@@ -2673,7 +2711,7 @@ export default function ProfitSharing() {
 
                 {(preview.calculation.sisa_kas || 0) > 0 && (
                   <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700">
-                    Sisa rupiah yang tak habis dibagi: <b>Rp {formatNumber(preview.calculation.sisa_kas || 0)}</b> kembali ke kas toko.
+                    Sisa kas &amp; potongan kasbon yang kembali ke kas: <b>Rp {formatNumber(preview.calculation.sisa_kas || 0)}</b> (sisa pembulatan + kasbon yang tidak dibayarkan).
                   </div>
                 )}
                 {(preview.calculation.selisih_pendapatan || 0) > 0 && (() => {
@@ -2714,14 +2752,21 @@ export default function ProfitSharing() {
                   </div>
                 )}
 
-                {/* Alert regarding barista cashbon deduction */}
-                {totalBaristaCashbonReductions > 0 && (
+                {/* Alert regarding cashbon deduction */}
+                {totalBaristaLeaveReductions > 0 && (
+                  <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900">
+                    Potongan cuti barista <b>Rp {formatNumber(totalBaristaLeaveReductions)}</b> dialihkan ke barista yang masuk pada periode ini — bukan ke owner.
+                  </div>
+                )}                {(totalBaristaCashbonReductions > 0 || ownerCashbonTotal > 0) && (
                   <div className="bg-amber-50 border border-amber-200 p-3 rounded-xl flex items-start gap-2.5">
                     <Wallet className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                     <div className="text-xs text-amber-900">
-                      <p className="font-bold">Kasbon Barista Terdeteksi: Rp {formatNumber(totalBaristaCashbonReductions)}</p>
+                      <p className="font-bold">
+                        Kasbon Terdeteksi: Rp {formatNumber(totalBaristaCashbonReductions + ownerCashbonTotal)}
+                      </p>
                       <p className="mt-0.5">
-                        Kasbon barista otomatis dipotongkan dari jatah barista terkait dan dikembalikan ke bagian Owner untuk memulihkan kas toko.
+                        Kasbon barista dipotongkan dari jatah barista terkait, kasbon pemilik dipotongkan dari hak owner.
+                        Dana yang tidak dibayarkan <b>kembali ke kas</b> (Sisa Kas) — tidak menambah jatah siapa pun.
                       </p>
                     </div>
                   </div>
@@ -2823,9 +2868,7 @@ export default function ProfitSharing() {
                             const isOwner = person.role === 'owner'
                             const leaveRed = person.leave_reduction || 0
                             const cashbonRed = person.cashbon_reduction || 0
-                            const normalShare = isOwner
-                              ? (person.amount - totalBaristaLeaveReductions - totalBaristaCashbonReductions)
-                              : (person.gross_amount ?? (person.amount + leaveRed + cashbonRed))
+                            const normalShare = person.gross_amount ?? (person.amount + leaveRed + cashbonRed)
 
                             return (
                               <tr key={i} className={`border-b ${isOwner ? 'bg-blue-50/40 font-semibold' : ''}`}>
@@ -2836,6 +2879,11 @@ export default function ProfitSharing() {
                                       {isOwner ? 'Owner' : 'Barista'}
                                     </span>
                                   </div>
+                                  {isOwner && ownerCashbonTotal > 0 && (
+                                    <span className="text-[10px] text-rose-600 block mt-0.5">
+                                      Kasbon pemilik dipotong dari hak owner &amp; kembali ke kas
+                                    </span>
+                                  )}
                                 </td>
                                 <td className="text-right py-2.5 px-3">
                                   {isOwner || !(preview.calculation.shifts && preview.calculation.shifts.length > 0) ? (
@@ -2851,8 +2899,6 @@ export default function ProfitSharing() {
                                 <td className="text-right py-2.5 px-3">
                                   {leaveRed > 0 ? (
                                     <span className="text-rose-600 font-semibold">-{formatNumber(leaveRed)}</span>
-                                  ) : isOwner && totalBaristaLeaveReductions > 0 ? (
-                                    <span className="text-blue-600 font-semibold">+{formatNumber(totalBaristaLeaveReductions)}</span>
                                   ) : (
                                     <span className="text-slate-400">0</span>
                                   )}
@@ -2860,8 +2906,6 @@ export default function ProfitSharing() {
                                 <td className="text-right py-2.5 px-3">
                                   {cashbonRed > 0 ? (
                                     <span className="text-rose-600 font-bold">-{formatNumber(cashbonRed)}</span>
-                                  ) : isOwner && totalBaristaCashbonReductions > 0 ? (
-                                    <span className="text-emerald-600 font-bold">+{formatNumber(totalBaristaCashbonReductions)}</span>
                                   ) : (
                                     <span className="text-slate-400">0</span>
                                   )}
@@ -2975,8 +3019,8 @@ export default function ProfitSharing() {
                   <Wallet className="w-5 h-5" />
                 </span>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Catat Kasbon Barista</h3>
-                  <p className="text-xs text-slate-500">Mengurangi bagi hasil barista pada periode terkait</p>
+                  <h3 className="text-base font-bold text-slate-900">Catat Kasbon</h3>
+                  <p className="text-xs text-slate-500">Kasbon barista memotong bagi hasil barista; kasbon owner dicatat sebagai prive</p>
                 </div>
               </div>
               <button onClick={() => setShowCashbonModal(false)} className="text-slate-400 hover:text-slate-600 p-1">
@@ -2987,31 +3031,71 @@ export default function ProfitSharing() {
             <form onSubmit={handleCreateCashbon} className="p-5 space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  Nama Barista <span className="text-rose-500">*</span>
+                  Penerima Kasbon <span className="text-rose-500">*</span>
                 </label>
-                <select
-                  value={cashbonBaristaName}
-                  onChange={(e) => setCashbonBaristaName(e.target.value)}
-                  className="w-full border rounded-xl px-3 py-2 text-sm font-semibold text-slate-900 border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary/20 bg-white"
-                  required
-                >
-                  <option value="">-- Pilih Barista dari Master Data --</option>
-                  {masterBaristas.filter(b => b.status === 'active').map((b) => (
-                    <option key={b.id} value={b.name}>
-                      {b.name} {b.phone ? `(${b.phone})` : ''} - Porsi {b.default_share_pct}%
-                    </option>
-                  ))}
-                  {masterBaristas.filter(b => b.status === 'inactive').length > 0 && (
-                    <optgroup label="Barista Non-Aktif">
-                      {masterBaristas.filter(b => b.status === 'inactive').map((b) => (
-                        <option key={b.id} value={b.name}>
-                          {b.name} (Non-Aktif)
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCashbonRecipient('barista')}
+                    className={`px-3 py-2 rounded-xl text-sm font-bold border transition-colors ${cashbonRecipient === 'barista'
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-white text-slate-700 border-slate-300 hover:border-emerald-400'}`}
+                  >
+                    Barista
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCashbonRecipient('owner')}
+                    className={`px-3 py-2 rounded-xl text-sm font-bold border transition-colors ${cashbonRecipient === 'owner'
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white text-slate-700 border-slate-300 hover:border-blue-400'}`}
+                  >
+                    Owner (Pemilik)
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {cashbonRecipient === 'owner'
+                    ? 'Kasbon owner = Prive: dicatat DR 3103 Prive / CR Kas, dipotong dari hak owner saat bagi hasil, uang kembali ke kas.'
+                    : 'Kasbon barista = Piutang karyawan (1106), dipotong maks 50% dari bagi hasil barista terkait.'}
+                </p>
               </div>
+
+              {cashbonRecipient === 'barista' ? (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    Nama Barista <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={cashbonBaristaName}
+                    onChange={(e) => setCashbonBaristaName(e.target.value)}
+                    className="w-full border rounded-xl px-3 py-2 text-sm font-semibold text-slate-900 border-slate-300 focus:outline-none focus:ring-2 focus:ring-primary/20 bg-white"
+                    required
+                  >
+                    <option value="">-- Pilih Barista dari Master Data --</option>
+                    {masterBaristas.filter(b => b.status === 'active').map((b) => (
+                      <option key={b.id} value={b.name}>
+                        {b.name} {b.phone ? `(${b.phone})` : ''} - Porsi {b.default_share_pct}%
+                      </option>
+                    ))}
+                    {masterBaristas.filter(b => b.status === 'inactive').length > 0 && (
+                      <optgroup label="Barista Non-Aktif">
+                        {masterBaristas.filter(b => b.status === 'inactive').map((b) => (
+                          <option key={b.id} value={b.name}>
+                            {b.name} (Non-Aktif)
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    Nama Pemilik
+                  </label>
+                  <Input value={ownerPersonName} readOnly disabled className="font-semibold" />
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>

@@ -274,6 +274,7 @@ type CreateJournalItemRequest struct {
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 type CreateCashbonRequest struct {
 	PersonID      uint    `json:"person_id"`
+	RecipientType string  `json:"recipient_type"`
 	BaristaName   string  `json:"barista_name" binding:"required"`
 	Amount        float64 `json:"amount" binding:"required,gt=0"`
 	CashbonDate   string  `json:"cashbon_date"`
@@ -284,6 +285,7 @@ type CreateCashbonRequest struct {
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 type UpdateCashbonRequest struct {
 	PersonID      uint    `json:"person_id"`
+	RecipientType string  `json:"recipient_type"`
 	BaristaName   string  `json:"barista_name"`
 	Amount        float64 `json:"amount"`
 	CashbonDate   string  `json:"cashbon_date"`

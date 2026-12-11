@@ -59,8 +59,11 @@ type ExpenseEventPayload struct {
 // Kasbon adalah piutang karyawan: kas keluar saat diberikan, dan lunas saat
 // dipotong dari bagi hasil.
 type CashbonEventPayload struct {
-	ID            uint    `json:"id"`
-	BaristaName   string  `json:"barista_name"`
+	ID          uint   `json:"id"`
+	BaristaName string `json:"barista_name"`
+	// RecipientType: "barista" (default, piutang karyawan 1106) atau "owner"
+	// (prive langsung 3103). Kosong = barista untuk kompatibilitas data lama.
+	RecipientType string  `json:"recipient_type"`
 	Amount        float64 `json:"amount"`
 	PaymentMethod string  `json:"payment_method"`
 	OutletID      uint    `json:"outlet_id"`
@@ -483,7 +486,15 @@ func (h *JournalEventHandler) postCashbonJournal(event *entity.EventOutbox, payl
 	case "Transfer", "QRIS", "Bank":
 		creditCode = "1104"
 	}
-	accounts, err := h.lookupAccounts(payload.OutletID, "1106", creditCode)
+	// Barista: kasbon = piutang karyawan (1106). Owner: prive langsung (3103)
+	// karena pemilik bukan karyawan dan tidak ada perjanjian piutang tertulis.
+	debitCode := "1106"
+	desc := fmt.Sprintf("Kasbon Barista: %s", payload.BaristaName)
+	if payload.RecipientType == "owner" {
+		debitCode = "3103"
+		desc = fmt.Sprintf("Kasbon Pemilik (prive): %s", payload.BaristaName)
+	}
+	accounts, err := h.lookupAccounts(payload.OutletID, debitCode, creditCode)
 	if err != nil {
 		return fmt.Errorf("lookup accounts: %w", err)
 	}
@@ -492,12 +503,11 @@ func (h *JournalEventHandler) postCashbonJournal(event *entity.EventOutbox, payl
 		return fmt.Errorf("get entry number: %w", err)
 	}
 	sourceID := payload.ID
-	desc := fmt.Sprintf("Kasbon Barista: %s", payload.BaristaName)
 	items := []entity.JournalEntryItem{
 		{
-			AccountID:   accounts["1106"].ID,
-			AccountCode: accounts["1106"].Code,
-			AccountName: accounts["1106"].Name,
+			AccountID:   accounts[debitCode].ID,
+			AccountCode: accounts[debitCode].Code,
+			AccountName: accounts[debitCode].Name,
 			Debit:       toIDR(payload.Amount),
 			Description: desc,
 			OutletID:    payload.OutletID,
