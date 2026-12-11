@@ -229,6 +229,21 @@ type calcResult struct {
 // basisType: "gross" (Gross Margin / Pendapatan Bersih - COGS) or "net" (Net Profit / Gross Margin - Beban Operasional)
 // totalPeriodDays: total calendar days in the period (inclusive)
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
+// resolveSharingBasisAmount menentukan dasar bagi hasil ("gross" = Laba Kotor,
+// "net" = Laba Bersih). Saat usaha rugi (< 0), hasilnya di-clamp ke 0 sesuai
+// aturan C2 dan perjanjian (tidak ada bagi hasil saat rugi, tidak fallback ke grossMargin).
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func resolveSharingBasisAmount(basisType string, grossMargin, netProfit float64) float64 {
+	basis := netProfit
+	if basisType == "gross" {
+		basis = grossMargin
+	}
+	if basis < 0 {
+		return 0
+	}
+	return basis
+}
+
 func calcFinancials(basis, cogs, expenses, ratio float64, products []entity.ProductSalesVolume, ownerPct float64, people []entity.ProfitSharingPerson, taxPct, servicePct float64, basisType string, totalPeriodDays int) calcResult {
 	// Potong pajak dan biaya layanan dari pendapatan kotor sesuai pengaturan owner
 	taxRate := taxPct / 100.0
@@ -246,21 +261,8 @@ func calcFinancials(basis, cogs, expenses, ratio float64, products []entity.Prod
 		totalPeriodDays = 1
 	}
 
-	// Tentukan sharingBasis berdasarkan pilihan basisType
-	var sharingBasis float64
-	if basisType == "gross" {
-		sharingBasis = grossMargin
-	} else {
-		// Default: Laba Bersih (Net Profit). Jika Net Profit negatif, gunakan grossMargin
-		sharingBasis = netProfit
-		if sharingBasis < 0 {
-			sharingBasis = grossMargin
-		}
-	}
-	// C2: Clamp — tidak ada yang bayar saat rugi
-	if sharingBasis < 0 {
-		sharingBasis = 0
-	}
+	// Tentukan sharingBasis berdasarkan pilihan basisType (C2: clamp < 0 → 0).
+	sharingBasis := resolveSharingBasisAmount(basisType, grossMargin, netProfit)
 
 	// C1: Bulatkan ke rupiah penuh (keputusan #2).
 	keeperAmount := roundIDR(sharingBasis * ratio / 100)
@@ -697,18 +699,7 @@ func (uc *ProfitSharingUsecase) calcMultiShift(shifts []entity.ShiftConfig, star
 			// B1: laba kotor = revenue murni - COGS (tanpa potongan pajak/service).
 			cell.grossMargin = cell.revenue - cell.cogs
 			cell.netProfit = cell.grossMargin - cell.expenses
-			var basis float64
-			if basisType == "gross" {
-				basis = cell.grossMargin
-			} else {
-				basis = cell.netProfit
-				if basis < 0 {
-					basis = cell.grossMargin
-				}
-			}
-			if basis < 0 {
-				basis = 0
-			}
+			basis := resolveSharingBasisAmount(basisType, cell.grossMargin, cell.netProfit)
 			cell.sharingBasis = basis
 			cell.ownerShare = roundIDR(basis * ownerPct / 100)
 			cell.pool = basis - cell.ownerShare
@@ -1657,6 +1648,7 @@ func (uc *ProfitSharingUsecase) Finalize(id uint, ratio float64, outletID ...uin
 		"pool_pct":           100 - ownerPct,
 		"ratio_locked_at":    time.Now(),
 		"rounding_remainder": result.SisaKas,
+		"basis_distributed":  result.BasisDistributed,
 		"shifts_breakdown":   marshalShiftBreakdown(shiftBreakdown),
 	}).Error; err != nil {
 		return err
@@ -2062,6 +2054,7 @@ func (uc *ProfitSharingUsecase) Recalculate(id uint, ratio float64, outletID ...
 		"owner_pct":          ownerPct,
 		"pool_pct":           100 - ownerPct,
 		"rounding_remainder": result.SisaKas,
+		"basis_distributed":  result.BasisDistributed,
 		"shifts_breakdown":   marshalShiftBreakdown(shiftBreakdown),
 	}).Error; err != nil {
 		return err

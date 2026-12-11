@@ -283,7 +283,7 @@ func (r *profitSharingPeriodRepository) GetProductSales(start, end string, outle
 		FROM order_items oi
 		JOIN products p ON p.id = oi.product_id
 		JOIN orders o ON o.id = oi.order_id
-		WHERE DATE(o.created_at) BETWEEN DATE(?) AND DATE(?) AND o.status = 'Completed'`+ow+`
+		WHERE DATE(COALESCE(o.order_time, o.created_at)) BETWEEN DATE(?) AND DATE(?) AND o.status = 'Completed'`+ow+`
 		GROUP BY p.id, p.name, p.category
 		ORDER BY revenue DESC
 	`, allArgs...).Scan(&results).Error
@@ -322,7 +322,7 @@ func (r *profitSharingPeriodRepository) GetShiftProductSales(start, end, startTi
 		FROM order_items oi
 		JOIN products p ON p.id = oi.product_id
 		JOIN orders o ON o.id = oi.order_id
-		WHERE DATE(o.created_at) BETWEEN DATE(?) AND DATE(?) AND o.status = 'Completed'`+timeClause+ow+`
+		WHERE DATE(COALESCE(o.order_time, o.created_at)) BETWEEN DATE(?) AND DATE(?) AND o.status = 'Completed'`+timeClause+ow+`
 		GROUP BY p.id, p.name, p.category
 		ORDER BY revenue DESC
 	`, allArgs...).Scan(&results).Error
@@ -349,6 +349,7 @@ func toDomainProfitSharing(m *models.ProfitSharingPeriod) *entity.ProfitSharingP
 		people = append(people, entity.ProfitSharingPerson{
 			ID:             p.ID,
 			PeriodID:       p.PeriodID,
+			PersonID:       p.PersonID,
 			Name:           p.Name,
 			Role:           p.Role,
 			SharePct:       p.SharePct,
