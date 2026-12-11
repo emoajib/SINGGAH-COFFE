@@ -343,10 +343,10 @@ fi
 # 7. DEPLOY FRONTEND, .htaccess & api-proxy.php ke web root
 echo ""
 echo "🌐 Step 7: Deploying frontend, .htaccess & api-proxy.php to web root..."
-if [ -d "$PROJ_DIR/web" ]; then
-    cp -r "$PROJ_DIR/web/"* "$WEB_DIR/" && echo "   ✅ Frontend deployed from web/"
-elif [ -d "$PROJ_DIR/web-dashboard/dist" ]; then
+if [ -d "$PROJ_DIR/web-dashboard/dist" ]; then
     cp -r "$PROJ_DIR/web-dashboard/dist/"* "$WEB_DIR/" && echo "   ✅ Frontend deployed from web-dashboard/dist/"
+elif [ -d "$PROJ_DIR/web" ]; then
+    cp -r "$PROJ_DIR/web/"* "$WEB_DIR/" && echo "   ✅ Frontend deployed from web/"
 fi
 
 # Ensure public_html/uploads points to or syncs with $PROJ_DIR/uploads
