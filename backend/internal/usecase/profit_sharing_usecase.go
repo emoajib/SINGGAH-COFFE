@@ -158,11 +158,12 @@ func validateRatio(ownerPct float64) (float64, error) {
 }
 
 // maxCashbonDeductionPct adalah batas maksimal potongan kasbon terhadap bagi
-// hasil barista dalam satu periode, sesuai Pasal 13 Ayat 2 Perjanjian Kerja
-// Sama: "paling banyak 50% dari bagian Bagi Hasil barista". Sisa yang belum
-// terpotong diangsur ke periode berikutnya via RemainingBalance.
+// hasil barista dalam satu periode. Default 1.00 = 100% (total jatah barista
+// dapat digunakan untuk melunasi kasbon). Sisa yang belum terpotong diangsur
+// ke periode berikutnya via RemainingBalance. Total Bersih tidak boleh minus
+// (clamp ke Rp 0).
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
-const maxCashbonDeductionPct = 0.50
+const maxCashbonDeductionPct = 1.00
 
 // roundIDR membulatkan ke rupiah penuh (keputusan terkunci #2).
 // Aturan lama Rp250 dihapus: sisa yang tak habis dibagi dicatat sebagai
@@ -389,7 +390,7 @@ func calcFinancials(basis, cogs, expenses, ratio float64, products []entity.Prod
 			}
 		}
 
-		// Tahap 3: potongan kasbon barista (maks 50% dari hak setelah cuti).
+		// Tahap 3: potongan kasbon barista (maks 100% dari hak setelah cuti).
 		totalBaristaAmount := 0.0
 		totalCashbonBarista := 0.0
 		for i := range people {
@@ -418,7 +419,7 @@ func calcFinancials(basis, cogs, expenses, ratio float64, products []entity.Prod
 		}
 		result.KeeperAmount = totalBaristaAmount // total jatah barista setelah reduksi
 
-		// Tahap 4: owner — tanpa cap 50%, hanya dibatasi hak tersedia.
+		// Tahap 4: owner — tanpa cap (kebijakan pemilik), hanya dibatasi hak tersedia.
 		// Potongan kasbon owner tidak menambah/mengurangi pihak lain; nominal
 		// yang tidak dibayarkan kembali ke kas (SisaKas), bukan ke owner.
 		ownerCashbon := 0.0
@@ -749,7 +750,7 @@ func (uc *ProfitSharingUsecase) calcMultiShift(shifts []entity.ShiftConfig, star
 		people[j].LeaveReduction = 0
 		// B6: potongan kasbon dibatasi pada hak yang tersedia; sisa saldo
 		// dibawa ke periode berikut (RemainingBalance diisi caller).
-		// Pasal 13 Ayat 2: potongan kasbon maks 50% dari bagi hasil.
+		// Potongan kasbon maks 100% dari bagi hasil.
 		subtotal := grossAccum[j]
 		cashbon := people[j].CashbonReduction
 		maxDeduction := roundIDR(subtotal * maxCashbonDeductionPct)
@@ -777,7 +778,7 @@ func (uc *ProfitSharingUsecase) calcMultiShift(shifts []entity.ShiftConfig, star
 		}
 	}
 
-	// Owner: tanpa cap 50% (kebijakan pemilik), hanya dibatasi hak tersedia.
+	// Owner: tanpa cap (kebijakan pemilik), hanya dibatasi hak tersedia.
 	// Sisa kasbon owner yang tidak terpotong dibawa sebagai RemainingBalance.
 	ownerCashbon := 0.0
 	for i := range people {
@@ -1746,9 +1747,11 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 		// Vetted by AI - Manual Review Required by Senior Engineer/Manager
 		_ = tx.Where("outlet_id = ? AND notes = ?", effectiveOutlet, fmt.Sprintf("profit_sharing_period_%d", existing.ID)).Delete(&models.Expense{}).Error
 
-		// Create one cashbook entry and expense entry per person
+		// Create one cashbook entry and expense entry per person.
+		// Amount == 0 tapi CashbonReduction > 0 masih diproses (emit cashbon.settled)
+		// tanpa membuat entri kas keluar fiktif.
 		for i, p := range people {
-			if p.Amount <= 0 {
+			if p.Amount <= 0 && p.CashbonReduction <= 0 {
 				continue
 			}
 			roleLabel := "Pemilik"

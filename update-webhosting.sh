@@ -210,9 +210,12 @@ echo "   ✅ Backend stopped"
 # 4a. APPLY STAGED FILES
 echo ""
 echo "📦 Step 4a: Installing staged files..."
-# CRITICAL: rm old binary before extraction/copy (per AGENTS.md)
+# CRITICAL: rm old binary & stale frontend web/ before copy (per AGENTS.md / BUG-051)
 rm -f "$PROJ_DIR/backend/$BACKEND_BIN"
 rm -f "$PROJ_DIR/backend/main"
+if [ -d "$STAGE_DIR/web" ]; then
+    rm -rf "$PROJ_DIR/web"
+fi
 # Skrip deploy dipasang paling akhir (lihat Step 12) agar proses yang sedang
 # berjalan tidak pernah mengeksekusi isi file yang berubah di tengah jalan.
 _SELF_PENDING=""
@@ -341,12 +344,19 @@ UPLOADHTACCESS
 fi
 
 # 7. DEPLOY FRONTEND, .htaccess & api-proxy.php ke web root
+# BUG-051: CI (.github/workflows/main.yml) selalu menaruh build frontend ke deploy/web/,
+# bukan web-dashboard/dist/. Prioritaskan web/ dan bersihkan sisa web-dashboard/dist
+# serta aset hash lama agar web root tidak pernah menyajikan frontend basi.
+# Vetted by AI - Manual Review Required by Senior Engineer/Manager
 echo ""
 echo "🌐 Step 7: Deploying frontend, .htaccess & api-proxy.php to web root..."
-if [ -d "$PROJ_DIR/web-dashboard/dist" ]; then
-    cp -r "$PROJ_DIR/web-dashboard/dist/"* "$WEB_DIR/" && echo "   ✅ Frontend deployed from web-dashboard/dist/"
-elif [ -d "$PROJ_DIR/web" ]; then
+if [ -d "$PROJ_DIR/web" ] && [ -f "$PROJ_DIR/web/index.html" ]; then
+    rm -rf "$PROJ_DIR/web-dashboard/dist"
+    rm -rf "$WEB_DIR/assets"
     cp -r "$PROJ_DIR/web/"* "$WEB_DIR/" && echo "   ✅ Frontend deployed from web/"
+elif [ -d "$PROJ_DIR/web-dashboard/dist" ]; then
+    rm -rf "$WEB_DIR/assets"
+    cp -r "$PROJ_DIR/web-dashboard/dist/"* "$WEB_DIR/" && echo "   ✅ Frontend deployed from web-dashboard/dist/"
 fi
 
 # Ensure public_html/uploads points to or syncs with $PROJ_DIR/uploads

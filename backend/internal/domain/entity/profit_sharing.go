@@ -38,7 +38,7 @@ type BaristaCashbon struct {
 	OutletID      uint      `json:"outlet_id"`
 	PersonID      uint      `json:"person_id"`
 	// RecipientType: "barista" (piutang karyawan 1106) atau "owner"
-	// (prive langsung 3103, tanpa cap 50%). Default "barista" untuk data lama.
+	// (prive langsung 3103, tanpa cap). Default "barista" untuk data lama.
 	RecipientType string    `json:"recipient_type"`
 	BaristaName   string    `json:"barista_name"`
 	Amount        float64   `json:"amount"`

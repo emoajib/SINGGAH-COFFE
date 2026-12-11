@@ -119,7 +119,7 @@ func (uc *CashbonUsecase) Create(c *entity.BaristaCashbon, outletID uint) (*enti
 	if c.Amount <= 0 {
 		return nil, domainErrors.NewInvalidInputError("nominal kasbon harus lebih dari 0")
 	}
-	// Jenis penerima: barista (piutang karyawan, cap 50%) atau owner
+	// Jenis penerima: barista (piutang karyawan, cap 100%) atau owner
 	// (prive langsung, tanpa cap persentase — lihat BUG_REGISTRY BUG-049).
 	if c.RecipientType == "" {
 		c.RecipientType = "barista"

@@ -3056,7 +3056,7 @@ export default function ProfitSharing() {
                 <p className="text-[11px] text-slate-500 mt-1">
                   {cashbonRecipient === 'owner'
                     ? 'Kasbon owner = Prive: dicatat DR 3103 Prive / CR Kas, dipotong dari hak owner saat bagi hasil, uang kembali ke kas.'
-                    : 'Kasbon barista = Piutang karyawan (1106), dipotong maks 50% dari bagi hasil barista terkait.'}
+                    : 'Kasbon barista = Piutang karyawan (1106), dipotong maks 100% dari bagi hasil barista terkait.'}
                 </p>
               </div>
 

@@ -208,30 +208,31 @@ func TestCalculatePeriod_PendingCashbonAppliedRegardlessOfDate(t *testing.T) {
 		}
 	}
 
-	// Pasal 13 Ayat 2: potongan kasbon maks 50% dari bagi hasil barista.
-	// SALMAN kasbon 150000 tapi share-nya terbatas → cap di 50% share.
-	// Yang penting: kasbon pending tetap terdeteksi (> 0), dan di-cap sesuai Pasal 13.
+	// Potongan kasbon maks 100% dari bagi hasil barista (bukan 50%).
+	// SALMAN kasbon pending tetap terdeteksi (> 0), dan di-cap sesuai batas 100%.
 	if salmanResult.CashbonReduction <= 0 {
 		t.Errorf("SALMAN CashbonReduction harus > 0 (kasbon pending terdeteksi), got %v", salmanResult.CashbonReduction)
 	}
-	if salmanResult.CashbonReduction > roundIDR(salmanResult.GrossAmount*0.5) {
-		t.Errorf("SALMAN CashbonReduction %v melebihi 50%% share %v (Pasal 13 Ayat 2)", salmanResult.CashbonReduction, salmanResult.GrossAmount)
+	if salmanResult.CashbonReduction > roundIDR(salmanResult.GrossAmount*maxCashbonDeductionPct) {
+		t.Errorf("SALMAN CashbonReduction %v melebihi 100%% share %v", salmanResult.CashbonReduction, salmanResult.GrossAmount)
 	}
 	_ = pc
 }
 
 
-// TestCashbonCap50Pct_SinglePool (Pasal 13 Ayat 2): potongan kasbon barista
-// paling banyak 50% dari bagi hasilnya. Sisa kasbon dibawa ke periode berikut.
-// Contoh: bagi hasil barista Rp300.000, kasbon Rp200.000 → dipotong maks Rp150.000.
+// TestCashbonCap100Pct_SinglePool: potongan kasbon barista paling banyak 100%
+// dari bagi hasilnya (Total Bersih tidak boleh minus). Sisa kasbon dibawa ke
+// periode berikutnya via RemainingBalance.
+// Contoh: bagi hasil barista Rp106.667, kasbon Rp200.000 → dipotong maks Rp106.667,
+// Amount = 0 (tidak minus), sisa Rp93.333 diangsur ke periode berikutnya.
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
-func TestCashbonCap50Pct_SinglePool(t *testing.T) {
+func TestCashbonCap100Pct_SinglePool(t *testing.T) {
 	basis := 1000000.0
 	cogs := 200000.0
 	expenses := 0.0
 	ownerPct := 60.0
 
-	// Barista with Rp200.000 kasbon; share will be ~Rp266.667 (40%/3 of 800k gross margin).
+	// Barista with Rp200.000 kasbon; share will be ~Rp106.667 (40%/3 of 800k gross margin).
 	people := []entity.ProfitSharingPerson{
 		{Name: "Owner", Role: "owner", SharePct: 60},
 		{Name: "A", Role: "barista", SharePct: 20},
@@ -251,17 +252,21 @@ func TestCashbonCap50Pct_SinglePool(t *testing.T) {
 	baristaPool := grossMargin - roundIDR(grossMargin*ownerPct/100) // 320000
 	bShare := roundIDR(baristaPool * 20 / 60)     // ~106667
 
-	maxDeduction := roundIDR(bShare * maxCashbonDeductionPct) // 50% of share
+	maxDeduction := roundIDR(bShare * maxCashbonDeductionPct) // 100% of share
 	if b.CashbonReduction != maxDeduction {
-		t.Errorf("CashbonReduction harus di-cap 50%% = %v, got %v", maxDeduction, b.CashbonReduction)
+		t.Errorf("CashbonReduction harus di-cap 100%% = %v, got %v", maxDeduction, b.CashbonReduction)
 	}
-	if b.Amount != bShare-maxDeduction {
-		t.Errorf("Amount harus %v, got %v", bShare-maxDeduction, b.Amount)
+	if b.Amount != 0 {
+		t.Errorf("Amount harus 0 (Total Bersih tidak boleh minus), got %v", b.Amount)
+	}
+	// Sisa kasbon yang tidak terpotong: 200000 - 106667 = 93333 diangsur ke periode berikutnya.
+	if b.CashbonReduction + 93333 != 200000 {
+		t.Errorf("sisa kasbon yang tidak terpotong harus diangsur ke periode berikutnya")
 	}
 	_ = res
 }
 
-// TestCashbonCap50Pct_SmallCashbon: kasbon < 50% share → tidak di-cap, dipotong penuh.
+// TestCashbonCap50Pct_SmallCashbon: kasbon kecil dibawah batas cap → tidak di-cap, dipotong penuh.
 func TestCashbonCap50Pct_SmallCashbon(t *testing.T) {
 	people := []entity.ProfitSharingPerson{
 		{Name: "Owner", Role: "owner", SharePct: 60},
@@ -275,7 +280,7 @@ func TestCashbonCap50Pct_SmallCashbon(t *testing.T) {
 			x = p
 		}
 	}
-	// share = 320000; kasbon 10000 < 50%*320000=160000 → dipotong penuh
+	// share = 320000; kasbon 10000 < cap → dipotong penuh
 	if x.CashbonReduction != 10000 {
 		t.Errorf("kasbon kecil harus dipotong penuh: got %v, want 10000", x.CashbonReduction)
 	}

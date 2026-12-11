@@ -140,3 +140,77 @@ func TestPeriodReadableBy(t *testing.T) {
 	assert.False(t, periodReadableBy(1, 2)) // milik outlet lain
 	assert.False(t, periodReadableBy(2, 1)) // milik outlet lain
 }
+
+// BUG-052 regression: MarkAsPaid saat p.Amount == 0 && p.CashbonReduction > 0
+// harus tetap terbitkan outbox cashbon.settled (tidak skip jurnal).
+// Setelah Recalculate (yang memanggil voidProfitSharingJournals), outbox
+// cashbon.settlement_voided harus juga terbit agar tidak ada desinkron
+// Piutang Karyawan 1106 dan Beban Gaji 5202.
+func TestMarkAsPaid_AmountZero_CashbonSettledStillEmitted(t *testing.T) {
+	db := setupBug031DB(t)
+	uc := NewProfitSharingUsecase(db)
+
+	var outlet models.Outlet
+	require.NoError(t, db.Create(&models.Outlet{Name: "Outlet 1", Code: "o1"}).Scan(&outlet).Error)
+
+	period := &models.ProfitSharingPeriod{
+		OutletID:     outlet.ID,
+		PeriodStart:  time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+		PeriodEnd:    time.Date(2026, 11, 30, 23, 59, 59, 0, time.UTC),
+		Status:       "finalized",
+		OwnerPct:     60,
+		PoolPct:      40,
+		KeeperAmount: 0,
+		OwnerAmount:  0,
+		BasisType:    "net",
+	}
+	require.NoError(t, db.Create(period).Error)
+
+	// Barista dengan Amount = 0 (kasbon >= share) tapi CashbonReduction > 0.
+	require.NoError(t, db.Create(&models.ProfitSharingPerson{
+		PeriodID:      period.ID,
+		PersonID:      1,
+		Name:          "RIO",
+		Role:          "barista",
+		SharePct:      20,
+		Amount:        0,
+		CashbonReduction: 150000,
+		IsOnLeave:     false,
+	}).Error)
+	require.NoError(t, db.Create(&models.ProfitSharingPerson{
+		PeriodID:   period.ID,
+		PersonID:   0,
+		Name:       "Owner",
+		Role:       "owner",
+		SharePct:   60,
+		Amount:     200000,
+		IsOnLeave:  false,
+	}).Error)
+
+	// MarkAsPaid harus sukses dan tidak skip barista dengan Amount == 0.
+	err := uc.MarkAsPaid(period.ID, outlet.ID)
+	require.NoError(t, err, "MarkAsPaid harus sukses saat Amount == 0 + CashbonReduction > 0")
+
+	// Verifikasi outbox cashbon.settled masih terbit meskipun Amount == 0.
+	var settledCount int64
+	db.Model(&models.PSAKEventOutbox{}).
+		Where("event_type = ?", "cashbon.settled").
+		Count(&settledCount)
+	assert.Greater(t, settledCount, int64(0), "cashbon.settled harus terbit meskipun Amount == 0")
+
+	// Verifikasi outbox expense.created juga terbit (expense dengan Amount 0).
+	var expenseCount int64
+	db.Model(&models.PSAKEventOutbox{}).
+		Where("event_type = ?", "expense.created").
+		Count(&expenseCount)
+	assert.Greater(t, expenseCount, int64(0), "expense.created harus terbit untuk barista Amount == 0")
+
+	// voidProfitSharingJournals harus membatalkan jurnal (emit cashbon.settlement_voided).
+	require.NoError(t, uc.voidProfitSharingJournals(db, period.ID, outlet.ID))
+
+	var voidedCount int64
+	db.Model(&models.PSAKEventOutbox{}).
+		Where("event_type = ?", "cashbon.settlement_voided").
+		Count(&voidedCount)
+	assert.Greater(t, voidedCount, int64(0), "cashbon.settlement_voided harus terbit saat void")
+}
