@@ -1043,3 +1043,25 @@ owner + barista + sisa_kas == basis_dibagikan   (toleransi Rp 2, validateDistrib
 - Kolom "Jatah Normal" memakai `gross_amount` dari backend (bukan rekonstruksi
   `amount + leave + kasbon`).
 
+### 5. Basis Perhitungan Bagi Hasil (net vs gross) & Multi-Shift
+
+- **Default: net (Laba Bersih)** — basis = Pendapatan − HPP/Bahan Baku/Persediaan
+  (sudah di COGS) − **seluruh beban operasional** (Operasional, Marketing,
+  Pemeliharaan, Peralatan, Lainnya) sesuai Matching Principle (PSAK 1).
+  Setting `sharing_excluded_categories` **tidak** menambah eksklusi pada basis net;
+  hanya HPP/Persediaan yang dikecualikan karena sudah terakumulasi di COGS.
+  Bila laba bersih < 0, basis **0** (tidak fallback ke gross).
+- **Gross (Laba Kotor)** — basis = Pendapatan − HPP; seluruh beban operasional
+  ditanggung owner (kebijakan manajerial, bukan standar akuntansi murni).
+  Setting `sharing_excluded_categories` **berlaku** pada basis gross.
+- Basis dipilih per periode di dropdown "Jenis Basis Bagi Hasil", disimpan di
+  `profit_sharing_periods.basis_type`, dan dipakai ulang di Finalize/Recalculate
+  (bukan dihitung dengan basis lain). `basis_distributed` menampilkan nilai
+  dasar yang benar-benar dibagi setelah potongan kasbon.
+- **Multi-shift**: bila ≥2 shift aktif dan ada barista ter-assign shift/kehadiran,
+  pool barista dibagi **sama rata per kehadiran shift**; `share_pct` dan
+  `LeaveDays` form diabaikan (`leave_reduction = 0`). Owner tetap pakai `owner_pct`.
+- **Cap kasbon barista 100%** dari jatah periode (BUG-052/053); sisa carry-over
+  ke periode berikut via `RemainingBalance`/status `deducted`. Kasbon owner (prive)
+  tanpa cap persentase dan tidak menambah jatah barista.
+
