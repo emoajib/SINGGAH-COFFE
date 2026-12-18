@@ -1001,7 +1001,7 @@ Berlaku untuk pemilik (owner) **dan** barista. Sumber kebenaran implementasi:
 
 | recipient_type | Sifat akuntansi | Jurnal saat kasbon diambil | Potongan saat bagi hasil |
 |---|---|---|---|
-| `barista` (default) | Piutang karyawan `1106` | `DR 1106 / CR 1101` (atau `1104` bila transfer) | Maks **50%** dari hak barista (Pasal 13 Ayat 2) |
+| `barista` (default) | Piutang karyawan `1106` | `DR 1106 / CR 1101` (atau `1104` bila transfer) | Maks **100%** dari hak barista (kebijakan pemilik; sisa carry-over ke periode berikut via `RemainingBalance`) |
 | `owner` | Prive langsung `3103` (UMKM perorangan, tanpa surat pernyataan piutang) | `DR 3103 / CR 1101` (atau `1104`) | **Tanpa cap persentase**, dibatasi hak owner tersedia |
 
 - Data lama tanpa `recipient_type` dianggap `barista`.

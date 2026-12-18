@@ -118,10 +118,24 @@ func periodReadableBy(periodOutlet, requested uint) bool {
 }
 
 // sharingExcluded mengembalikan daftar kategori biaya yang dikecualikan dari
-// dasar bagi hasil. Prioritas: setting owner "sharing_excluded_categories"
-// (JSON array, diatur di Settings oleh owner); fallback ke default bawaan.
-// B5: kategori biaya dapat diatur owner tanpa ubah kode.
-func (uc *ProfitSharingUsecase) sharingExcluded() []string {
+// dasar bagi hasil, disesuaikan dengan basis perhitungan.
+//
+// Untuk basis "net" (Laba Bersih): hanya HPP/Bahan Baku (sudah terakumulasi di
+// COGS) yang dikecualikan. Semua beban operasional ala Laba Rugi (Operasional,
+// Marketing, Pemeliharaan, Peralatan, Lainnya, dll.) ikut memotong dasar bagi
+// hasil sesuai Matching Principle (PSAK 1). Prioritas setting owner
+// "sharing_excluded_categories" diabaikan untuk basis net agar definisi akuntansi
+// tetap konsisten.
+//
+// Untuk basis "gross" (Laba Kotor): semua kategori dalam
+// alwaysExcludedFromSharing dikecualikan, karena beban operasional ditanggung
+// sepenuhnya oleh owner (kebijakan manajerial, bukan standar akuntansi murni).
+func (uc *ProfitSharingUsecase) sharingExcluded(basisType string) []string {
+	if basisType == "net" {
+		// Hanya HPP/Bahan Baku yang sudah masuk COGS; biaya operasional ala P&L
+		// ikut mengurangi basis bagi hasil.
+		return []string{"Bahan Baku", "Bahan Baku (HPP)", "Persediaan"}
+	}
 	return sharingExcludedCategories(uc.settingRepo)
 }
 
@@ -1103,7 +1117,7 @@ func (uc *ProfitSharingUsecase) calculatePeriod(start, end string, outletID uint
 	if err != nil {
 		return nil, err
 	}
-	expenses, err := uc.periodRepo.GetTotalExpensesExcluding(startNorm, endNorm, uc.sharingExcluded(), outletID)
+	expenses, err := uc.periodRepo.GetTotalExpensesExcluding(startNorm, endNorm, uc.sharingExcluded(basisType), outletID)
 	if err != nil {
 		return nil, err
 	}
@@ -1129,7 +1143,7 @@ func (uc *ProfitSharingUsecase) calculatePeriod(start, end string, outletID uint
 
 	// Ambil rincian pengeluaran itemized untuk transparansi nota beban (misal 150 Cup, Susu UHT, dll.)
 	// Vetted by AI - Manual Review Required by Senior Engineer/Manager
-	expenseList, _ := uc.periodRepo.GetExpensesList(startNorm, endNorm, uc.sharingExcluded(), outletID)
+	expenseList, _ := uc.periodRepo.GetExpensesList(startNorm, endNorm, uc.sharingExcluded(basisType), outletID)
 	isDeducted := (basisType != "gross")
 	for i := range expenseList {
 		expenseList[i].IsDeducted = isDeducted
@@ -1436,7 +1450,8 @@ func (uc *ProfitSharingUsecase) SaveDraft(start, end string, outletID uint, rati
 }
 
 // M1: fetchFinancialsWithTx runs the 3 financial queries inside a transaction for read consistency.
-func (uc *ProfitSharingUsecase) fetchFinancialsWithTx(tx *gorm.DB, start, end string, outletID uint) (basis, cogs, expenses float64, err error) {
+// basisType menentukan daftar kategori beban yang dikecualikan (net: hanya HPP; gross: semua operasional).
+func (uc *ProfitSharingUsecase) fetchFinancialsWithTx(tx *gorm.DB, start, end string, outletID uint, basisType string) (basis, cogs, expenses float64, err error) {
 	txPeriodRepo := postgres.NewProfitSharingPeriodRepository(tx)
 	txOrderItemRepo := postgres.NewOrderItemRepository(tx)
 
@@ -1448,7 +1463,7 @@ func (uc *ProfitSharingUsecase) fetchFinancialsWithTx(tx *gorm.DB, start, end st
 	if err != nil {
 		return
 	}
-	expenses, err = txPeriodRepo.GetTotalExpensesExcluding(start, end, uc.sharingExcluded(), outletID)
+	expenses, err = txPeriodRepo.GetTotalExpensesExcluding(start, end, uc.sharingExcluded(basisType), outletID)
 	return
 }
 
@@ -1553,7 +1568,7 @@ func (uc *ProfitSharingUsecase) Finalize(id uint, ratio float64, outletID ...uin
 	end := formatForDB(period.PeriodEnd)
 
 	// M1: Jalankan query keuangan di dalam transaction untuk konsistensi baca
-	basis, cogs, expenses, err := uc.fetchFinancialsWithTx(tx, start, end, effectiveOutlet)
+	basis, cogs, expenses, err := uc.fetchFinancialsWithTx(tx, start, end, effectiveOutlet, period.BasisType)
 	if err != nil {
 		return err
 	}
@@ -1623,7 +1638,7 @@ func (uc *ProfitSharingUsecase) Finalize(id uint, ratio float64, outletID ...uin
 	// Vetted by AI - Manual Review Required by Senior Engineer/Manager
 	// Samakan filter dengan perhitungan (sharingExcluded) agar rincian yang
 	// ditampilkan benar-benar mencerminkan beban yang memotong dasar bagi hasil.
-	expensesList, _ := uc.periodRepo.GetExpensesList(start, end, uc.sharingExcluded(), effectiveOutlet)
+	expensesList, _ := uc.periodRepo.GetExpensesList(start, end, uc.sharingExcluded(period.BasisType), effectiveOutlet)
 	for idx := range expensesList {
 		expensesList[idx].IsDeducted = (period.BasisType != "gross")
 	}
@@ -1964,7 +1979,7 @@ func (uc *ProfitSharingUsecase) Recalculate(id uint, ratio float64, outletID ...
 	end := formatForDB(existing.PeriodEnd)
 
 	// M1: Jalankan query keuangan di dalam transaction
-	basis, cogs, expenses, err := uc.fetchFinancialsWithTx(tx, start, end, effectiveOutlet)
+	basis, cogs, expenses, err := uc.fetchFinancialsWithTx(tx, start, end, effectiveOutlet, existing.BasisType)
 	if err != nil {
 		return err
 	}
@@ -2162,7 +2177,7 @@ func (uc *ProfitSharingUsecase) GetAll(outletID ...uint) ([]entity.ProfitSharing
 			if len(outletID) > 0 && outletID[0] > 0 {
 				oID = outletID[0]
 			}
-			expList, err := uc.periodRepo.GetExpensesList(start, end, uc.sharingExcluded(), oID)
+			expList, err := uc.periodRepo.GetExpensesList(start, end, uc.sharingExcluded(periods[i].BasisType), oID)
 			if err == nil && len(expList) > 0 {
 				for idx := range expList {
 					expList[idx].IsDeducted = (periods[i].BasisType != "gross")

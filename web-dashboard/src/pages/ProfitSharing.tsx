@@ -266,6 +266,21 @@ export default function ProfitSharing() {
     return Number(period.owner_amount || 0)
   }
 
+  // ⚠️ Vetted by SOSIOMEN - Manual Review Required by Senior Engineer/Manager
+  // Mode Multi-Shift aktif bila ada >=2 shift config dan ada barista yang
+  // ter-assign shift atau punya kehadiran. Dalam mode ini backend mengabaikan
+  // `share_pct` & `LeaveDays` form dan membagi pool SAMA RATA per kehadiran
+  // shift (keputusan #3). Form disembunyikan agar tidak menyesatkan.
+  const isMultiShiftMode = useMemo(() => {
+    if (shiftConfigs.length < 2) return false
+    return people.some(
+      (p) =>
+        p.role !== "owner" &&
+        ((p.shift_ids && p.shift_ids.length > 0) ||
+          (p.attendance && Object.keys(p.attendance).length > 0))
+    )
+  }, [shiftConfigs, people])
+
   // Cashbon Modal state
   const [showCashbonModal, setShowCashbonModal] = useState(false)
   const [cashbonBaristaName, setCashbonBaristaName] = useState("")
@@ -594,8 +609,10 @@ export default function ProfitSharing() {
       toast({ title: "Error", description: "Nama harus diisi", variant: "error" })
       return
     }
-    if (newPersonPct <= 0 || newPersonPct > 100) {
-      toast({ title: "Error", description: "Persentase harus antara 1-100", variant: "error" })
+    // Mode Multi-Shift: porsi form diabaikan backend (sama rata per kehadiran
+    // shift), jadi 0 diterima dan tidak menyesatkan pengguna.
+    if (isMultiShiftMode ? (newPersonPct < 0 || newPersonPct > 100) : (newPersonPct <= 0 || newPersonPct > 100)) {
+      toast({ title: "Error", description: "Persentase harus antara 0-100", variant: "error" })
       return
     }
     const newPerson: ProfitSharingPerson = {
@@ -603,7 +620,7 @@ export default function ProfitSharing() {
       period_id: 0,
       name: newPersonName.trim(),
       role: "barista",
-      share_pct: newPersonPct,
+      share_pct: isMultiShiftMode ? 0 : newPersonPct,
       amount: 0,
       is_on_leave: false,
       leave_reduction: 0,
@@ -703,8 +720,11 @@ export default function ProfitSharing() {
     const totalBaristaLeaveReductions = peopleList.reduce(
       (sum, p) => sum + (p.role !== 'owner' ? (p.leave_reduction || 0) : 0), 0
     )
+    // ⚠️ Vetted by SOSIOMEN - Manual Review Required by Senior Engineer/Manager
+    // Total kasbon mencakup SEMUA penerima (barista & owner/prive), bukan hanya
+    // barista, agar rincian kasbon di bukti cocok dengan total header.
     const totalBaristaCashbonReductions = peopleList.reduce(
-      (sum, p) => sum + (p.role !== 'owner' ? (p.cashbon_reduction || 0) : 0), 0
+      (sum, p) => sum + (p.cashbon_reduction || 0), 0
     )
 
     const docNo = `SC/BGH-${periodId ? String(periodId).padStart(4, '0') : new Date().toISOString().slice(0, 10).replace(/-/g, '')}`
@@ -764,6 +784,17 @@ export default function ProfitSharing() {
     })
 
     let cashbonRowsHtml = ''
+    const cashbonStatusLabel = (c: BaristaCashbon): string => {
+      if (c.status === 'settled') return 'Lunas (Settled)'
+      if (c.status === 'deducted') return 'Sebagian Dipotong'
+      return 'Belum Dipotong'
+    }
+    const totalCashbonAmount = attachedCashbons.reduce((sum, c) => sum + (c.amount || 0), 0)
+    const totalCashbonRemaining = attachedCashbons.reduce(
+      (sum, c) => sum + Math.max(0, c.remaining_balance || 0), 0
+    )
+    const allCashbonSettled = attachedCashbons.length === 0
+      || attachedCashbons.every(c => c.status === 'settled' || (c.remaining_balance || 0) <= 0)
     if (attachedCashbons.length > 0) {
       attachedCashbons.forEach((c, idx) => {
         cashbonRowsHtml += `
@@ -774,7 +805,8 @@ export default function ProfitSharing() {
             <td style="border: 1px solid #cbd5e1; padding: 5px 8px;">${escapeHtml(c.reason || ((c.recipient_type || 'barista') === 'owner' ? 'Kasbon Pemilik (Prive)' : 'Kasbon Pribadi Barista'))}</td>
             <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: center;">${c.payment_method || 'Cash'}</td>
             <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: right; color: #dc2626; font-weight: bold;">Rp ${formatNumber(c.amount)}</td>
-            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: center; color: #16a34a; font-weight: bold;">Lunas Terpotong</td>
+            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: right; color: #b45309;">Rp ${formatNumber(c.remaining_balance || 0)}</td>
+            <td style="border: 1px solid #cbd5e1; padding: 5px 8px; text-align: center; color: ${c.status === 'settled' ? '#16a34a' : '#b45309'}; font-weight: bold;">${cashbonStatusLabel(c)}</td>
           </tr>
         `
       })
@@ -939,16 +971,18 @@ export default function ProfitSharing() {
                 <th>Nama Barista</th>
                 <th>Keterangan / Keperluan</th>
                 <th style="width: 75px;" class="text-center">Metode</th>
-                <th class="text-right" style="width: 95px;">Nominal (Rp)</th>
-                <th class="text-center" style="width: 100px;">Status</th>
+                <th style="width: 95px;" class="text-right">Nominal (Rp)</th>
+                <th style="width: 90px;" class="text-right">Sisa (Rp)</th>
+                <th class="text-center" style="width: 120px;">Status</th>
               </tr>
             </thead>
             <tbody>
               ${cashbonRowsHtml}
               <tr style="background: #f8fafc; font-weight: bold;">
-                <td colspan="5" class="text-right">Total Kasbon Terpotong:</td>
-                <td class="text-right" style="color: #dc2626;">Rp ${formatNumber(totalBaristaCashbonReductions)}</td>
-                <td class="text-center" style="color: #16a34a;">Lunas (Settled)</td>
+                <td colspan="5" class="text-right">Total Kasbon Tercatat:</td>
+                <td class="text-right" style="color: #dc2626;">Rp ${formatNumber(totalCashbonAmount)}</td>
+                <td class="text-right" style="color: #b45309;">Rp ${formatNumber(totalCashbonRemaining)}</td>
+                <td class="text-center" style="color: ${allCashbonSettled ? '#16a34a' : '#b45309'};">${allCashbonSettled ? 'Lunas (Settled)' : 'Sebagian / Sisa'}</td>
               </tr>
             </tbody>
           </table>
@@ -1505,6 +1539,17 @@ export default function ProfitSharing() {
                 </div>
 
                 {/* People List */}
+                {isMultiShiftMode && (
+                  <div className="flex items-start gap-2 p-3 mb-2 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-900">
+                    <Info className="w-4 h-4 mt-0.5 shrink-0" />
+                    <div className="text-xs">
+                      <strong className="font-bold">Mode Multi-Shift aktif.</strong> Jatah barista dibagi{' '}
+                      <em>sama rata per kehadiran shift</em> (bukan menurut persen form).{' '}
+                      <span className="font-semibold">share_pct & hari libur form diabaikan</span> — gunakan
+                      tombol <em>Kehadiran</em> / sinkron dari Jadwal & Shift.
+                    </div>
+                  </div>
+                )}
                 <div className="space-y-2.5">
                   {people.map((person, index) => {
                     const isOwner = person.role === 'owner'
@@ -1546,7 +1591,8 @@ export default function ProfitSharing() {
                               setPeople(updated)
                             }}
                             className="w-20 text-right font-bold text-sm"
-                            disabled={isOwner || readOnly}
+                            disabled={isOwner || readOnly || isMultiShiftMode}
+                            title={isMultiShiftMode ? "Mode Multi-Shift: pembagian sama rata per kehadiran shift, share_pct form diabaikan" : undefined}
                           />
                           <span className="text-sm font-medium text-slate-500">%</span>
                         </div>
@@ -1713,15 +1759,23 @@ export default function ProfitSharing() {
                         onChange={(e) => setNewPersonName(e.target.value)}
                         className="flex-1"
                       />
-                      <Input
-                        type="number"
-                        min={1}
-                        max={100}
-                        value={newPersonPct}
-                        onChange={(e) => setNewPersonPct(Number(e.target.value))}
-                        className="w-20 font-bold"
-                      />
-                      <span className="text-sm text-gray-500">%</span>
+                      {isMultiShiftMode ? (
+                        <span className="text-xs text-slate-500 italic max-w-[220px]">
+                          Porsi otomatis sama rata per kehadiran shift — kolom persen disembunyikan.
+                        </span>
+                      ) : (
+                        <>
+                          <Input
+                            type="number"
+                            min={1}
+                            max={100}
+                            value={newPersonPct}
+                            onChange={(e) => setNewPersonPct(Number(e.target.value))}
+                            className="w-20 font-bold"
+                          />
+                          <span className="text-sm text-gray-500">%</span>
+                        </>
+                      )}
                       <Button size="sm" onClick={addPerson}>Tambah</Button>
                       <Button variant="ghost" size="sm" onClick={() => setShowAddPerson(false)}>Batal</Button>
                     </div>
@@ -1779,6 +1833,7 @@ export default function ProfitSharing() {
                         <th className="text-left py-3 px-3">Periode</th>
                         <th className="text-right py-3 px-3">Omzet Basis</th>
                         <th className="text-right py-3 px-3">Laba Bersih</th>
+                        <th className="text-right py-3 px-3">Basis Dibagikan</th>
                         <th className="text-right py-3 px-3">Jatah Barista</th>
                         <th className="text-right py-3 px-3">Jatah Owner</th>
                         <th className="text-center py-3 px-3">Status</th>
@@ -1794,6 +1849,9 @@ export default function ProfitSharing() {
                           </td>
                           <td className="py-3 px-3 text-right font-medium">{formatNumber(p.basis_amount)}</td>
                           <td className="py-3 px-3 text-right font-medium">{formatNumber(p.net_profit)}</td>
+                          <td className="py-3 px-3 text-right font-medium text-amber-700" title="Nilai dasar yang benar-benar dibagi (mengikuti jenis basis & potongan kasbon)">
+                            {formatNumber(p.basis_distributed && p.basis_distributed > 0 ? p.basis_distributed : p.basis_amount)}
+                          </td>
                           <td className="py-3 px-3 text-right text-emerald-600 font-bold">{formatNumber(getBaristaTotal(p))}</td>
                           <td className="py-3 px-3 text-right text-blue-600 font-bold">{formatNumber(getOwnerTotal(p))}</td>
                           <td className="py-3 px-3 text-center">
