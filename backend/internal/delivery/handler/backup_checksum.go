@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // G1: restore database harus punya pengaman sebelum menimpa data produksi.
@@ -17,6 +19,37 @@ import (
 // snapshot database saat ini → restore → verifikasi skema. Jika restore gagal
 // atau skema hasil restore tidak valid, snapshot pengaman dipulihkan kembali
 // (satu percobaan, tanpa retry loop).
+
+// execLock adalah semaphore non-blocking (kapasitas 1) yang menjamin hanya
+// satu operasi backup/restore/sync eksekusi command eksternal pada suatu
+// waktu. Operasi ini bersaing pada DB dan file backups/ yang sama — concurrent
+// eksekusi dapat menyebabkan file rusak dan menumpuk proses mysqldump/tar hingga
+// ulimit -u tercapai (fatal error: newosproc).
+var execLock = make(chan struct{}, 1)
+
+// acquireExecLock mencoba kunci operasi eksternal tanpa blokir. Mengembalikan
+// false jika sudah ada operasi lain yang berjalan → pemanggil harus balas 409.
+func acquireExecLock() bool {
+	select {
+	case execLock <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+// releaseExecLock melepaskan kunci operasi eksternal.
+func releaseExecLock() {
+	select {
+	case <-execLock:
+	default:
+	}
+}
+
+// defaultExecTimeout adalah batas waktu default untuk command eksternal
+// (mysqldump, tar, gunzip, mysql) di shared hosting agar tidak berjalan
+// tanpa batas dan menumpuk proses.
+const defaultExecTimeout = 10 * time.Minute
 
 // checksumManifestPath mengembalikan path manifest checksum untuk sebuah arsip.
 func checksumManifestPath(archivePath string) string {
@@ -80,8 +113,8 @@ func verifyChecksumManifest(archivePath string) error {
 
 // validateGzipIntegrity menguji apakah arsip .gz dapat dibaca sampai habis
 // sebelum statement apa pun dieksekusi ke database.
-func validateGzipIntegrity(archivePath string) error {
-	cmd := exec.Command("gunzip", "-t", archivePath)
+func validateGzipIntegrity(ctx context.Context, archivePath string) error {
+	cmd := exec.CommandContext(ctx, "gunzip", "-t", archivePath)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		msg := strings.TrimSpace(string(out))
 		if msg == "" {
@@ -93,11 +126,11 @@ func validateGzipIntegrity(archivePath string) error {
 }
 
 // dumpDatabase membuat dump SQL terkompresi dari database yang sedang aktif.
-func dumpDatabase(dumpPath, user, pass, host, port, dbname string) error {
+func dumpDatabase(ctx context.Context, dumpPath, user, pass, host, port, dbname string) error {
 	dumpCmd := fmt.Sprintf(
 		"set -o pipefail; mysqldump -u%s -h%s -P%s --single-transaction --quick --lock-tables=false %s | gzip > %s",
 		user, host, port, dbname, dumpPath)
-	cmd := exec.Command("bash", "-c", dumpCmd)
+	cmd := exec.CommandContext(ctx, "bash", "-c", dumpCmd)
 	cmd.Env = append(os.Environ(), "MYSQL_PWD="+pass)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
@@ -106,10 +139,10 @@ func dumpDatabase(dumpPath, user, pass, host, port, dbname string) error {
 }
 
 // restoreDatabaseDump mengeksekusi dump .sql.gz ke database (tanpa shell pipe).
-func restoreDatabaseDump(archivePath, user, pass, host, port, dbname string) error {
-	gz := exec.Command("gunzip", "-c", archivePath)
+func restoreDatabaseDump(ctx context.Context, archivePath, user, pass, host, port, dbname string) error {
+	gz := exec.CommandContext(ctx, "gunzip", "-c", archivePath)
 	mysqlArgs := []string{fmt.Sprintf("-u%s", user), fmt.Sprintf("-h%s", host), fmt.Sprintf("-P%s", port), dbname}
-	my := exec.Command("mysql", mysqlArgs...)
+	my := exec.CommandContext(ctx, "mysql", mysqlArgs...)
 	my.Env = append(os.Environ(), "MYSQL_PWD="+pass)
 
 	pipe, err := gz.StdoutPipe()

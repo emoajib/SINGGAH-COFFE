@@ -2,6 +2,7 @@ package handler
 
 import (
 	"compress/gzip"
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -53,11 +54,11 @@ func TestValidateGzipIntegrity(t *testing.T) {
 
 	good := filepath.Join(dir, "good.sql.gz")
 	writeGzipFile(t, good, "CREATE TABLE orders (id INT);\n")
-	assert.NoError(t, validateGzipIntegrity(good))
+	assert.NoError(t, validateGzipIntegrity(context.Background(), good))
 
 	bad := filepath.Join(dir, "bad.sql.gz")
 	require.NoError(t, os.WriteFile(bad, []byte("bukan gzip sama sekali"), 0o644))
-	assert.Error(t, validateGzipIntegrity(bad))
+	assert.Error(t, validateGzipIntegrity(context.Background(), bad))
 }
 
 // G1: manifest rusak/kosong tidak boleh dianggap valid.

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -78,7 +79,7 @@ func (h *SyncHandler) login() (string, error) {
 }
 
 // dbBackup dumps the local database to backups/ and returns the file name.
-func (h *SyncHandler) dbBackup() (string, error) {
+func (h *SyncHandler) dbBackup(ctx context.Context) (string, error) {
 	backupDir := filepath.Join(".", "backups")
 	if err := os.MkdirAll(backupDir, 0755); err != nil {
 		return "", err
@@ -91,7 +92,7 @@ func (h *SyncHandler) dbBackup() (string, error) {
 	outFile := filepath.Join(backupDir, fmt.Sprintf("db_%s.sql.gz", ts))
 	dumpCmd := fmt.Sprintf("set -o pipefail; mysqldump -u%s -h%s -P%s --single-transaction --quick --lock-tables=false %s | gzip > %s",
 		user, host, port, dbname, outFile)
-	cmd := exec.Command("bash", "-c", dumpCmd)
+	cmd := exec.CommandContext(ctx, "bash", "-c", dumpCmd)
 	cmd.Env = append(os.Environ(), "MYSQL_PWD="+pass)
 	if out, e := cmd.CombinedOutput(); e != nil {
 		os.Remove(outFile)
@@ -184,6 +185,16 @@ func (h *SyncHandler) PushBackup(c *gin.Context) {
 		req.Type = "db"
 	}
 
+	// Fase 6: single-flight — hanya satu operasi backup/restore/sync pada satu waktu.
+	if !acquireExecLock() {
+		c.JSON(http.StatusConflict, gin.H{"error": "operasi backup/sedang berjalan, coba lagi dalam beberapa saat"})
+		return
+	}
+	defer releaseExecLock()
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultExecTimeout)
+	defer cancel()
+
 	token, err := h.login()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -194,7 +205,7 @@ func (h *SyncHandler) PushBackup(c *gin.Context) {
 	status := "success"
 
 	if req.Type == "db" || req.Type == "all" {
-		fileName, err := h.dbBackup()
+		fileName, err := h.dbBackup(ctx)
 		if err != nil {
 			status = "partial"
 			results = append(results, gin.H{"type": "db", "status": "failed", "error": err.Error()})
@@ -220,7 +231,7 @@ func (h *SyncHandler) PushBackup(c *gin.Context) {
 			ts := time.Now().Format("20060102_150405")
 			fileName = fmt.Sprintf("uploads_%s.tar.gz", ts)
 			outFile := filepath.Join(".", "backups", fileName)
-			cmd := exec.Command("tar", "czf", outFile, "-C", ".", "uploads")
+			cmd := exec.CommandContext(ctx, "tar", "czf", outFile, "-C", ".", "uploads")
 			if out, e := cmd.CombinedOutput(); e != nil {
 				status = "partial"
 				results = append(results, gin.H{"type": "uploads", "status": "failed", "error": string(out)})
@@ -250,6 +261,16 @@ func (h *SyncHandler) PullBackup(c *gin.Context) {
 	if req.Type == "" {
 		req.Type = "db"
 	}
+
+	// Fase 6: single-flight — hanya satu operasi backup/restore/sync pada satu waktu.
+	if !acquireExecLock() {
+		c.JSON(http.StatusConflict, gin.H{"error": "operasi backup/sedang berjalan, coba lagi dalam beberapa saat"})
+		return
+	}
+	defer releaseExecLock()
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultExecTimeout)
+	defer cancel()
 
 	token, err := h.login()
 	if err != nil {
@@ -344,7 +365,7 @@ func (h *SyncHandler) PullBackup(c *gin.Context) {
 		if restoreType == "database" {
 			restoreType = "db"
 		}
-		if err := h.restoreLocal(bf.Name, restoreType); err != nil {
+		if err := h.restoreLocal(ctx, bf.Name, restoreType); err != nil {
 			status = "partial"
 			results = append(results, gin.H{"type": bf.Type, "status": "failed", "error": err.Error()})
 			continue
@@ -363,7 +384,7 @@ func (h *SyncHandler) PullBackup(c *gin.Context) {
 }
 
 // restoreLocal applies a downloaded backup file to the local database/uploads.
-func (h *SyncHandler) restoreLocal(fileName, typ string) error {
+func (h *SyncHandler) restoreLocal(ctx context.Context, fileName, typ string) error {
 	if strings.Contains(fileName, "..") || strings.Contains(fileName, "/") || strings.Contains(fileName, "\\") {
 		return fmt.Errorf("invalid backup filename")
 	}
@@ -380,7 +401,7 @@ func (h *SyncHandler) restoreLocal(fileName, typ string) error {
 		}
 		restoreCmd := fmt.Sprintf("gunzip -c %s | mysql -u%s -h%s -P%s %s",
 			srcFile, user, host, port, dbname)
-		cmd := exec.Command("bash", "-c", restoreCmd)
+		cmd := exec.CommandContext(ctx, "bash", "-c", restoreCmd)
 		cmd.Env = append(os.Environ(), "MYSQL_PWD="+pass)
 		if out, e := cmd.CombinedOutput(); e != nil {
 			return fmt.Errorf("restore failed: %s", string(out))
@@ -390,7 +411,7 @@ func (h *SyncHandler) restoreLocal(fileName, typ string) error {
 	if typ == "uploads" {
 		upDir := filepath.Join(".", "uploads")
 		os.MkdirAll(upDir, 0755)
-		cmd := exec.Command("tar", "xzf", srcFile, "-C", ".")
+		cmd := exec.CommandContext(ctx, "tar", "xzf", srcFile, "-C", ".")
 		if out, e := cmd.CombinedOutput(); e != nil {
 			return fmt.Errorf("restore failed: %s", string(out))
 		}

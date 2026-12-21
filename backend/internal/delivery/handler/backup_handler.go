@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -56,6 +57,18 @@ func (h *BackupHandler) CreateBackup(c *gin.Context) {
 		return
 	}
 
+	// Fase 6: single-flight — hanya satu operasi backup/restore/sync yang boleh
+	// berjalan pada satu waktu. Hindari file backups/ rusak dan tumpukan proses
+	// mysqldump/tar hingga ulimit -u tercapai.
+	if !acquireExecLock() {
+		c.JSON(http.StatusConflict, gin.H{"error": "operasi backup/sedang berjalan, coba lagi dalam beberapa saat"})
+		return
+	}
+	defer releaseExecLock()
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultExecTimeout)
+	defer cancel()
+
 	backupDir := filepath.Join(".", "backups")
 	if err := os.MkdirAll(backupDir, 0755); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create backup dir"})
@@ -76,7 +89,7 @@ func (h *BackupHandler) CreateBackup(c *gin.Context) {
 		outFile := filepath.Join(backupDir, fmt.Sprintf("db_%s.sql.gz", ts))
 		dumpCmd := fmt.Sprintf("set -o pipefail; mysqldump -u%s -h%s -P%s --single-transaction --quick --lock-tables=false %s | gzip > %s",
 			user, host, port, dbname, outFile)
-		cmd := exec.Command("bash", "-c", dumpCmd)
+		cmd := exec.CommandContext(ctx, "bash", "-c", dumpCmd)
 		cmd.Env = append(os.Environ(), "MYSQL_PWD="+pass)
 		if out, e := cmd.CombinedOutput(); e != nil {
 			status = "partial"
@@ -104,7 +117,7 @@ func (h *BackupHandler) CreateBackup(c *gin.Context) {
 			status = "partial"
 			results = append(results, gin.H{"type": "uploads", "status": "skipped", "reason": "uploads dir not found"})
 		} else {
-			cmd := exec.Command("tar", "czf", outFile, "-C", ".", "uploads")
+			cmd := exec.CommandContext(ctx, "tar", "czf", outFile, "-C", ".", "uploads")
 			if out, e := cmd.CombinedOutput(); e != nil {
 				status = "partial"
 				results = append(results, gin.H{"type": "uploads", "status": "failed", "error": string(out), "details": e.Error()})
@@ -231,6 +244,16 @@ func (h *BackupHandler) RestoreBackup(c *gin.Context) {
 		return
 	}
 
+	// Fase 6: single-flight — kunci sebelum operasi restore yang menimpa data.
+	if !acquireExecLock() {
+		c.JSON(http.StatusConflict, gin.H{"error": "operasi backup/sedang berjalan, coba lagi dalam beberapa saat"})
+		return
+	}
+	defer releaseExecLock()
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), defaultExecTimeout)
+	defer cancel()
+
 	if req.Type == "db" {
 		user, pass, host, port, dbname, err := h.parseDBConfig()
 		if err != nil {
@@ -245,7 +268,7 @@ func (h *BackupHandler) RestoreBackup(c *gin.Context) {
 			return
 		}
 		// G1 langkah 2: uji integritas gzip sampai habis.
-		if err := validateGzipIntegrity(srcFile); err != nil {
+		if err := validateGzipIntegrity(ctx, srcFile); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "verifikasi backup gagal", "details": err.Error()})
 			return
 		}
@@ -254,7 +277,7 @@ func (h *BackupHandler) RestoreBackup(c *gin.Context) {
 		// parsial bisa meninggalkan data rusak tanpa jalan pulang → fail closed.
 		snapshotName := fmt.Sprintf("db_pre_restore_%s.sql.gz", time.Now().Format("20060102_150405"))
 		snapshotPath := filepath.Join(backupDir, snapshotName)
-		if err := dumpDatabase(snapshotPath, user, pass, host, port, dbname); err != nil {
+		if err := dumpDatabase(ctx, snapshotPath, user, pass, host, port, dbname); err != nil {
 			os.Remove(snapshotPath)
 			c.JSON(http.StatusInternalServerError, gin.H{
 				"error":   "restore dibatalkan: gagal membuat snapshot pengaman",
@@ -272,10 +295,10 @@ func (h *BackupHandler) RestoreBackup(c *gin.Context) {
 		_ = writeChecksumManifest(snapshotPath)
 
 		// G1 langkah 4: eksekusi restore.
-		if err := restoreDatabaseDump(srcFile, user, pass, host, port, dbname); err != nil {
+		if err := restoreDatabaseDump(ctx, srcFile, user, pass, host, port, dbname); err != nil {
 			// G1 langkah 5: restore gagal di tengah → pulihkan snapshot (sekali coba).
 			rollbackState := "ok"
-			rollbackErr := restoreDatabaseDump(snapshotPath, user, pass, host, port, dbname)
+			rollbackErr := restoreDatabaseDump(ctx, snapshotPath, user, pass, host, port, dbname)
 			if rollbackErr != nil {
 				rollbackState = "failed"
 			}
@@ -295,7 +318,7 @@ func (h *BackupHandler) RestoreBackup(c *gin.Context) {
 		// G1 langkah 6: verifikasi skema hasil restore.
 		if err := h.verifyRestoredSchema(); err != nil {
 			rollbackState := "ok"
-			rollbackErr := restoreDatabaseDump(snapshotPath, user, pass, host, port, dbname)
+			rollbackErr := restoreDatabaseDump(ctx, snapshotPath, user, pass, host, port, dbname)
 			if rollbackErr != nil {
 				rollbackState = "failed"
 			}
@@ -491,7 +514,9 @@ func dirSize(path string) int64 {
 }
 
 func getDiskUsage(path string) (string, error) {
-	cmd := exec.Command("df", "-h", path)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "df", "-h", path)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", err
