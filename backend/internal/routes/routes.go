@@ -1,6 +1,10 @@
 package routes
 
 import (
+	"context"
+	"log"
+	"time"
+
 	"singgah-pos-backend/internal/delivery/handler"
 	"singgah-pos-backend/internal/delivery/middleware"
 
@@ -48,10 +52,21 @@ func SetupRoutes(r *gin.Engine, h *Handlers, db *gorm.DB) {
 			c.JSON(500, gin.H{"status": "error", "message": "database connection failed"})
 			return
 		}
-		if err := sqlDB.Ping(); err != nil {
-			c.JSON(500, gin.H{"status": "error", "message": "database ping failed"})
+		// PingContext dengan timeout agar /health tidak menunggu selamanya
+		// bila DB stalled (mis. LVE fault atau lock panjang di shared hosting).
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+		defer cancel()
+		if err := sqlDB.PingContext(ctx); err != nil {
+			c.JSON(500, gin.H{"status": "error", "message": "database ping failed: " + err.Error()})
 			return
 		}
+		// Log DB pool stats untuk observasi / debugging (shared hosting,
+		// ramalan bocor koneksi + ulimit -u). Dicatat tiap pemanggilan /health
+		// supaya trend terlihat di logs/backend.log.
+		stats := sqlDB.Stats()
+		log.Printf("[health] DB pool open=%d inuse=%d idle=%d wait=%d maxIdleTimeClosed=%d maxLifetimeClosed=%d",
+			stats.OpenConnections, stats.InUse, stats.Idle, stats.WaitCount,
+			stats.MaxIdleTimeClosed, stats.MaxLifetimeClosed)
 		c.JSON(200, gin.H{"status": "ok"})
 	}
 

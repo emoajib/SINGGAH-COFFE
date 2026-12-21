@@ -391,7 +391,7 @@ echo ""
 echo "🚀 Step 9: Restarting backend..."
 cd "$PROJ_DIR"
 mkdir -p "$PROJ_DIR/logs"
-setsid nohup ./start.sh > "$PROJ_DIR/logs/backend.log" 2>&1 &
+setsid nohup ./start.sh >> "$PROJ_DIR/logs/backend.log" 2>&1 &
 disown 2>/dev/null || true
 echo "   ✅ Backend started (PID: $!)"
 # Verify PID file was created
