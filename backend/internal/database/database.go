@@ -17,11 +17,16 @@ import (
 
 func Connect(cfg config.Config) *gorm.DB {
 	// Retry koneksi agar backend tidak langsung mati bila DB sedang
-	// start/recover (mis. MariaDB restart singkat). Ini mencegah
-	// proses backend exit saat DB sementara tidak tersedia.
+	// start/recover (mis. MariaDB restart singkat). Batas in-process ±2 menit;
+	// setelah itu proses keluar dan restart loop di start.sh melanjutkan
+	// dengan pool bersih (hindari mati permanen saat DB down lebih lama dari
+	// window retry singkat).
 	var db *gorm.DB
 	var lastErr error
-	for attempt := 1; attempt <= 10; attempt++ {
+	deadline := time.Now().Add(2 * time.Minute)
+	attempt := 0
+	for time.Now().Before(deadline) {
+		attempt++
 		candidate, err := gorm.Open(mysql.Open(cfg.DatabaseURL), &gorm.Config{})
 		if err == nil {
 			sqlDB, e := candidate.DB()
@@ -34,6 +39,9 @@ func Connect(cfg config.Config) *gorm.DB {
 					lastErr = nil
 					break
 				}
+				// Ping gagal: tutup pool kandidat agar thread watcher per
+				// koneksi tidak bocor dan menumpuk hingga ulimit -u tercapai.
+				_ = sqlDB.Close()
 				lastErr = pingErr
 			} else {
 				lastErr = e
@@ -41,18 +49,16 @@ func Connect(cfg config.Config) *gorm.DB {
 		} else {
 			lastErr = err
 		}
-		log.Printf("DB connect attempt %d/10 failed: %v", attempt, lastErr)
+		log.Printf("DB connect attempt %d failed: %v", attempt, lastErr)
 		time.Sleep(2 * time.Second)
 	}
 	if db == nil {
 		log.Fatalf("Failed to connect to database after retries: %v", lastErr)
 	}
 
-	// Shared-hosting hardening: batasi connection pool agar jumlah OS thread
-	// yang dibuat go-sql-driver/mysql (1 thread watcher per koneksi) tidak
-	// melampaui ulimit -u server. Tanpa ini aplikasi rawan crash
-	// "fatal error: newosproc" saat koneksi DB menumpuk (mis. export PDF).
-	// MaxOpenConns=10 → max 5 watcher threads (aman untuk ulimit -u rendah).
+	// Shared-hosting hardening: batasi connection pool SEGERA setelah pool
+	// valid, sebelum query apa pun jalan. MaxOpenConns=10 → maks ~5 watcher
+	// threads (aman untuk ulimit -u rendah di shared hosting).
 	sqlDB, err := db.DB()
 	if err != nil {
 		log.Fatalf("Failed to get sql.DB: %v", err)
