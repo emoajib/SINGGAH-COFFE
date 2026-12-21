@@ -55,9 +55,15 @@ else
   exit 1
 fi
 
-echo "[$(date '+%Y-%m-%d %H:%M:%S')] Starting Singgah Backend ($BIN_PATH)..."
+# --- flock: mencegah double instance (hindari EADDRINUSE fatal) ---
+LOCK_FILE="$SCRIPT_DIR/backend.lock"
+exec 9>"$LOCK_FILE"
+if ! flock -n 9; then
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] ERROR: backend sudah berjalan (flock terkunci di $LOCK_FILE)" >&2
+  exit 1
+fi
 
-# Kill any lingering process on port 8080
+# Kill any lingering process on port 8080 (pidfile dari start sebelumnya)
 for f in "$SCRIPT_DIR/backend/backend.pid" "$SCRIPT_DIR/backend.pid" "$SCRIPT_DIR/start.sh.pid"; do
   if [ -f "$f" ]; then
     OLD_PID=$(cat "$f" 2>/dev/null)
@@ -65,8 +71,10 @@ for f in "$SCRIPT_DIR/backend/backend.pid" "$SCRIPT_DIR/backend.pid" "$SCRIPT_DI
     rm -f "$f"
   fi
 done
+
 # Vetted by AI - Manual Review Required by Senior Engineer/Manager
-# Menunggu port benar-benar bebas (max 10 detik) untuk mencegah EADDRINUSE saat restart
+# Menunggu port benar-benar bebas (max 10 detik) hanya pada start awal,
+# tidak diulang setiap restart karena binary sendiri pakai SO_REUSEADDR.
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Menunggu port ${PORT} bebas..."
 for i in $(seq 1 10); do
   if ! lsof -i :"${PORT}" -t >/dev/null 2>&1; then
@@ -77,7 +85,66 @@ for i in $(seq 1 10); do
   sleep 1
 done
 
-echo "$$" > "$SCRIPT_DIR/backend.pid" 2>/dev/null || true
+# --- Restart loop dengan backoff exponential + restart budget ---
+# Shared hosting: crash tidak boleh menyebabkan mati permanen. Loop ini
+# menangani crash; watchdog (cron) menangani hang. Tidak ada go func
+# per request di dalam binary — semua worker bounded (psak worker, rate limiter).
+CHILD_PID=""
+RESTART_COUNT=0
+RESTART_WINDOW_START=$(date +%s)
+MAX_RESTARTS=10        # maks restart per window
+WINDOW_SECONDS=600     # 10 menit
+BASE_BACKOFF=3         # detik
+MAX_BACKOFF=30         # detik
 
-exec "$BIN_PATH" "$@"
+calculate_backoff() {
+  local count="$1"
+  local exp=$((count - 1))
+  local backoff=$BASE_BACKOFF
+  while [ "$exp" -gt 0 ]; do
+    backoff=$((backoff * 2))
+    exp=$((exp - 1))
+    [ "$backoff" -gt "$MAX_BACKOFF" ] && backoff=$MAX_BACKOFF
+  done
+  echo "$backoff"
+}
+
+cleanup() {
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] Terminating Singgah Backend (child PID: $CHILD_PID)..."
+  [ -n "$CHILD_PID" ] && kill -TERM "$CHILD_PID" 2>/dev/null || true
+  rm -f "$SCRIPT_DIR/backend.pid" "$SCRIPT_DIR/backend/backend.pid" 2>/dev/null || true
+  exit 0
+}
+trap cleanup SIGTERM SIGINT SIGHUP
+
+while true; do
+  # Restart budget: reset window tiap WINDOW_SECONDS
+  NOW=$(date +%s)
+  if [ $((NOW - RESTART_WINDOW_START)) -gt "$WINDOW_SECONDS" ]; then
+    RESTART_COUNT=0
+    RESTART_WINDOW_START=$NOW
+  fi
+
+  if [ "$RESTART_COUNT" -ge "$MAX_RESTARTS" ]; then
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] Terlalu banyak restart ($RESTART_COUNT per $WINDOW_SECONDS detik). Jeda 60 detik untuk mencegah fork-storm..." >&2
+    sleep 60
+    RESTART_COUNT=0
+    RESTART_WINDOW_START=$(date +%s)
+  fi
+
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] Starting Singgah Backend ($BIN_PATH) (restart #$RESTART_COUNT)..."
+
+  "$BIN_PATH" "$@" &
+  CHILD_PID=$!
+  echo "$CHILD_PID" > "$SCRIPT_DIR/backend.pid" 2>/dev/null || true
+  echo "$CHILD_PID" > "$SCRIPT_DIR/backend/backend.pid" 2>/dev/null || true
+
+  wait "$CHILD_PID"
+  EXIT_CODE=$?
+  RESTART_COUNT=$((RESTART_COUNT + 1))
+
+  BACKOFF=$(calculate_backoff "$RESTART_COUNT")
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] Backend stopped with exit code $EXIT_CODE. Restarting in ${BACKOFF} seconds..." >&2
+  sleep "$BACKOFF"
+done
 

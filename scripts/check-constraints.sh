@@ -27,6 +27,9 @@ check "SetConnMaxLifetime(5min)" "grep -q 'SetConnMaxLifetime(5 \\* time.Minute)
 p "-- start.sh hardening --"
 check "GOMAXPROCS=1 in start.sh"    "grep -q 'GOMAXPROCS=1'     '$ROOT/backend/start.sh'"
 check "GOMEMLIMIT <= 512MiB"    "grep -qE 'GOMEMLIMIT=(1[0-9]{2}|[2-4][0-9]{2}|5[0-1][0-9]|512)MiB' '$ROOT/backend/start.sh'"
+check "restart loop (while true)" "grep -q 'while true'         '$ROOT/backend/start.sh'"
+check "flock anti double instance" "grep -q 'flock'             '$ROOT/backend/start.sh'"
+check "backoff sleep dalam loop"   "grep -q 'sleep.*BACKOFF\|sleep \"\$BACKOFF\"' '$ROOT/backend/start.sh'"
 
 p "-- api-proxy.php multipart forwarding --"
 check "CURLOPT_POSTFIELDS in api-proxy.php" "grep -q 'CURLOPT_POSTFIELDS' '$ROOT/api-proxy.php'"
@@ -37,10 +40,12 @@ else
 fi
 
 p "-- Larangan raw DB connection di luar pool --"
+# database.go adalah satu-satunya lokasi resmi pool (SetMaxOpenConns(10), dll).
+# cmd/backfill/main.go adalah tool sekali jalan (pool 2, dilarang jalan bersama server produksi — lihat WORK_HISTORY.md:276).
 if rg -n 'gorm\.Open|sql\.Open' "$ROOT/backend" --glob '*.go' \
-     -g '!internal/database/database.go' -g '!**/*_test.go' >/dev/null 2>&1; then
-  p "  [FAIL] ditemukan gorm.Open/sql.Open di luar database.go (selain _test.go):"
-  rg -n 'gorm\.Open|sql\.Open' "$ROOT/backend" --glob '*.go' -g '!internal/database/database.go' -g '!**/*_test.go'
+     -g '!**/internal/database/database.go' -g '!**/*_test.go' -g '!**/cmd/backfill/main.go' >/dev/null 2>&1; then
+  p "  [FAIL] ditemukan gorm.Open/sql.Open di luar database.go (selain _test.go dan backfill tool):"
+  rg -n 'gorm\.Open|sql\.Open' "$ROOT/backend" --glob '*.go' -g '!**/internal/database/database.go' -g '!**/*_test.go' -g '!**/cmd/backfill/main.go'
   FAIL=1
 else
   p "  [PASS] tidak ada koneksi DB liar di kode produksi"
