@@ -191,7 +191,9 @@ fi
 # 4. STOP BACKEND GRACEFULLY (hanya setelah staging sukses!)
 echo ""
 echo "🔄 Step 4: Stopping backend gracefully..."
-for f in "$PROJ_DIR/backend/backend.pid" "$PROJ_DIR/backend.pid" "$PROJ_DIR/start.sh.pid" "$PROJ_DIR/backend/start.sh.pid"; do
+# Hentikan wrapper start.sh terlebih dahulu agar tidak langsung respawn / mengunci flock,
+# baru hentikan child backend bila masih hidup.
+for f in "$PROJ_DIR/start.sh.pid" "$PROJ_DIR/backend/start.sh.pid" "$PROJ_DIR/backend/backend.pid" "$PROJ_DIR/backend.pid"; do
     if [ -f "$f" ]; then
         OLD_PID=$(cat "$f" 2>/dev/null)
         [ -n "$OLD_PID" ] && kill "$OLD_PID" 2>/dev/null && sleep 2 && kill -9 "$OLD_PID" 2>/dev/null || true

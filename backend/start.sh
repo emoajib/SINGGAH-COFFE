@@ -62,6 +62,10 @@ if ! flock -n 9; then
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] ERROR: backend sudah berjalan (flock terkunci di $LOCK_FILE)" >&2
   exit 1
 fi
+# Catat PID wrapper start.sh agar deploy/watchdog dapat menghentikan loop
+# sebelum respawn, sehingga backend.lock (flock) tidak tertahan proses lama.
+echo "$$" > "$SCRIPT_DIR/start.sh.pid" 2>/dev/null || true
+echo "$$" > "$SCRIPT_DIR/backend/start.sh.pid" 2>/dev/null || true
 
 # Kill any lingering process on port 8080 (pidfile dari start sebelumnya)
 for f in "$SCRIPT_DIR/backend/backend.pid" "$SCRIPT_DIR/backend.pid" "$SCRIPT_DIR/start.sh.pid"; do
@@ -111,8 +115,16 @@ calculate_backoff() {
 
 cleanup() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] Terminating Singgah Backend (child PID: $CHILD_PID)..."
-  [ -n "$CHILD_PID" ] && kill -TERM "$CHILD_PID" 2>/dev/null || true
-  rm -f "$SCRIPT_DIR/backend.pid" "$SCRIPT_DIR/backend/backend.pid" 2>/dev/null || true
+  if [ -n "$CHILD_PID" ]; then
+    kill -TERM "$CHILD_PID" 2>/dev/null || true
+    for _ in 1 2; do
+      kill -0 "$CHILD_PID" 2>/dev/null || break
+      sleep 1
+    done
+    kill -9 "$CHILD_PID" 2>/dev/null || true
+  fi
+  rm -f "$SCRIPT_DIR/backend.pid" "$SCRIPT_DIR/backend/backend.pid" \
+        "$SCRIPT_DIR/start.sh.pid" "$SCRIPT_DIR/backend/start.sh.pid" 2>/dev/null || true
   exit 0
 }
 trap cleanup SIGTERM SIGINT SIGHUP

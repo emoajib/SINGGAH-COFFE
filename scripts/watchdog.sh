@@ -14,26 +14,43 @@ PORT="8080"
 
 mkdir -p "$PROJ_DIR/logs"
 
-# 1. Cek endpoint lokal health
-HEALTH=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:${PORT}/health" 2>/dev/null || echo "000")
+# 1. Cek endpoint lokal health dengan timeout + retry 3x agar lag DB singkat
+# di shared hosting tidak memicu kill -9 palsu (BUG-054).
+check_health() {
+    curl -s -o /dev/null -w "%{http_code}" --connect-timeout 3 --max-time 5 "http://localhost:${PORT}/health" 2>/dev/null || echo "000"
+}
 
-if [ "$HEALTH" = "200" ]; then
-    # Backend sehat, tidak ada tindakan yang diperlukan
-    exit 0
-fi
+HEALTH="000"
+for attempt in 1 2 3; do
+    HEALTH=$(check_health)
+    if [ "$HEALTH" = "200" ]; then
+        exit 0
+    fi
+    [ "$attempt" -lt 3 ] && sleep 2
+done
 
-# 2. Jika health bukan 200, catat insiden dan lakukan recovery
-echo "[$(date '+%Y-%m-%d %H:%M:%S')] [WARN] Backend unhealth/down (HTTP $HEALTH). Memulai auto-recovery..." >> "$LOG_FILE"
+# 2. Jika health tetap gagal 3x berturut-turut, catat insiden dan lakukan recovery
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] [WARN] Backend unhealth/down (HTTP $HEALTH setelah 3x cek). Memulai auto-recovery..." >> "$LOG_FILE"
 
 cd "$PROJ_DIR"
 
-# Matikan proses yang mungkin hang / zombie
-for f in "$PROJ_DIR/backend/backend.pid" "$PROJ_DIR/backend.pid"; do
-    if [ -f "$f" ]; then
-        OLD_PID=$(cat "$f" 2>/dev/null || true)
-        [ -n "$OLD_PID" ] && kill -9 "$OLD_PID" 2>/dev/null || true
-        rm -f "$f"
+# Matikan wrapper start.sh lebih dulu (supaya melepas flock backend.lock dan
+# tidak me-respawn saat restart), baru bersihkan child singgah-backend.
+stop_pidfile() {
+    local pf="$1"
+    if [ -f "$pf" ]; then
+        OLD_PID=$(cat "$pf" 2>/dev/null || true)
+        if [ -n "$OLD_PID" ]; then
+            kill -TERM "$OLD_PID" 2>/dev/null || true
+            sleep 2
+            kill -9 "$OLD_PID" 2>/dev/null || true
+        fi
+        rm -f "$pf"
     fi
+}
+
+for f in "$PROJ_DIR/start.sh.pid" "$PROJ_DIR/backend/start.sh.pid" "$PROJ_DIR/backend/backend.pid" "$PROJ_DIR/backend.pid"; do
+    stop_pidfile "$f"
 done
 
 # Jalankan backend via start.sh
@@ -52,6 +69,10 @@ else
     exit 1
 fi
 
-sleep 3
-NEW_HEALTH=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:${PORT}/health" 2>/dev/null || echo "000")
+NEW_HEALTH="000"
+for _ in 1 2 3 4; do
+    sleep 2
+    NEW_HEALTH=$(check_health)
+    [ "$NEW_HEALTH" = "200" ] && break
+done
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] Auto-recovery selesai, status baru: HTTP $NEW_HEALTH" >> "$LOG_FILE"

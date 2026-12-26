@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"log"
 	"os"
 	"singgah-pos-backend/internal/config"
@@ -15,22 +16,33 @@ import (
 	"gorm.io/gorm"
 )
 
-func Connect(cfg config.Config) *gorm.DB {
-	// Retry koneksi agar backend tidak langsung mati bila DB sedang
-	// start/recover (mis. MariaDB restart singkat). Batas in-process ±2 menit;
-	// setelah itu proses keluar dan restart loop di start.sh melanjutkan
-	// dengan pool bersih (hindari mati permanen saat DB down lebih lama dari
-	// window retry singkat).
+const (
+	bootSchemaRepairVersion = 202612260
+	bootSchemaRepairName    = "boot_schema_repair_v1"
+)
+
+// configurePool sets strict connection limits immediately after opening a sql.DB
+// so go-sql-driver/mysql never spawns excess watcher threads on low ulimit -u.
+func configurePool(sqlDB *sql.DB) {
+	sqlDB.SetMaxOpenConns(10)
+	sqlDB.SetMaxIdleConns(2)
+	sqlDB.SetConnMaxIdleTime(60 * time.Second)
+	sqlDB.SetConnMaxLifetime(5 * time.Minute)
+}
+
+func openDBWithRetry(dsn string, maxWait time.Duration) (*gorm.DB, error) {
 	var db *gorm.DB
 	var lastErr error
-	deadline := time.Now().Add(2 * time.Minute)
+	deadline := time.Now().Add(maxWait)
 	attempt := 0
-	for time.Now().Before(deadline) {
+	for {
 		attempt++
-		candidate, err := gorm.Open(mysql.Open(cfg.DatabaseURL), &gorm.Config{})
+		candidate, err := gorm.Open(mysql.Open(dsn), &gorm.Config{})
 		if err == nil {
 			sqlDB, e := candidate.DB()
 			if e == nil {
+				// Apply pool bounds BEFORE PingContext so even failed candidates stay bounded.
+				configurePool(sqlDB)
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				pingErr := sqlDB.PingContext(ctx)
 				cancel()
@@ -50,23 +62,65 @@ func Connect(cfg config.Config) *gorm.DB {
 			lastErr = err
 		}
 		log.Printf("DB connect attempt %d failed: %v", attempt, lastErr)
+		if !time.Now().Before(deadline) {
+			break
+		}
 		time.Sleep(2 * time.Second)
 	}
+	return db, lastErr
+}
+
+// needsBootSchemaRepair returns true once per DB (until bootSchemaRepairVersion
+// is recorded in schema_migrations) or when forced via RUN_MIGRATIONS / RUN_STARTUP_REPAIR,
+// avoiding ~90 synchronous information_schema and full-table UPDATE queries on every restart.
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func needsBootSchemaRepair(db *gorm.DB, force bool) bool {
+	if force {
+		return true
+	}
+	if err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+		version INT PRIMARY KEY,
+		name VARCHAR(255) NOT NULL,
+		applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	)`).Error; err != nil {
+		return true
+	}
+	var count int64
+	if err := db.Raw("SELECT COUNT(*) FROM schema_migrations WHERE name = ?", bootSchemaRepairName).Scan(&count).Error; err != nil {
+		return true
+	}
+	return count == 0
+}
+
+func markBootSchemaRepairDone(db *gorm.DB) error {
+	var count int64
+	if err := db.Raw("SELECT COUNT(*) FROM schema_migrations WHERE name = ?", bootSchemaRepairName).Scan(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	return db.Exec("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+		bootSchemaRepairVersion, bootSchemaRepairName, time.Now()).Error
+}
+
+func Connect(cfg config.Config) *gorm.DB {
+	// Retry koneksi agar backend tidak langsung mati bila DB sedang
+	// start/recover (mis. MariaDB restart singkat). Batas in-process ±2 menit;
+	// setelah itu proses keluar dan restart loop di start.sh melanjutkan
+	// dengan pool bersih (hindari mati permanen saat DB down lebih lama dari
+	// window retry singkat).
+	db, lastErr := openDBWithRetry(cfg.DatabaseURL, 2*time.Minute)
 	if db == nil {
 		log.Fatalf("Failed to connect to database after retries: %v", lastErr)
 	}
 
-	// Shared-hosting hardening: batasi connection pool SEGERA setelah pool
-	// valid, sebelum query apa pun jalan. MaxOpenConns=10 → maks ~5 watcher
-	// threads (aman untuk ulimit -u rendah di shared hosting).
+	// Shared-hosting hardening: pastikan pool aktif tetap memakai batas ketat.
 	sqlDB, err := db.DB()
 	if err != nil {
 		log.Fatalf("Failed to get sql.DB: %v", err)
 	}
-	sqlDB.SetMaxOpenConns(10)
-	sqlDB.SetMaxIdleConns(2)
-	sqlDB.SetConnMaxIdleTime(60 * time.Second)
-	sqlDB.SetConnMaxLifetime(5 * time.Minute)
+	configurePool(sqlDB)
 
 	// Peringatan dini bila DB yang dipakai punya bug crash yang diketahui
 	// (MariaDB 12.2.x crash pada query information_schema). Backend tetap
@@ -239,11 +293,17 @@ func Connect(cfg config.Config) *gorm.DB {
 		log.Println("Seeded default outlet and assigned users")
 	}
 
+	forceRepair := runMigrate || strings.EqualFold(os.Getenv("RUN_STARTUP_REPAIR"), "1") || strings.EqualFold(os.Getenv("RUN_STARTUP_REPAIR"), "true")
+	runRepair := needsBootSchemaRepair(db, forceRepair)
+	if runRepair {
+		ensureColumn(db, "orders", "kitchen_status", "VARCHAR(20) NOT NULL DEFAULT 'queued'")
+	} else {
+		log.Println("Skipping legacy boot schema repair (already applied; set RUN_STARTUP_REPAIR=1 to force)")
+	}
+
 	// Vetted by AI - Manual Review Required by Senior Engineer/Manager
 	// Bersihkan antrian lampau: pesanan dari sebelum hari ini yang berstatus Completed
-	// otomatis diset kitchen_status = 'served' agar tidak memenuhi antrian aktif barista
-	// Pastikan kolom kitchen_status ada (idempoten) sebelum cleanup historis.
-	ensureColumn(db, "orders", "kitchen_status", "VARCHAR(20) NOT NULL DEFAULT 'queued'")
+	// otomatis diset kitchen_status = 'served' agar tidak memenuhi antrian aktif barista.
 	now := time.Now()
 	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	if err := db.Model(&models.Order{}).
@@ -277,6 +337,29 @@ func Connect(cfg config.Config) *gorm.DB {
 		log.Println("Seeded default active baristas (SALMAN & RIO)")
 	}
 
+	// Ensure self_order & accounting access settings exist (lightweight lookup)
+	var soCount int64
+	db.Model(&models.Setting{}).Where("`key` = ?", "self_order_enabled").Count(&soCount)
+	if soCount == 0 {
+		db.Create(&models.Setting{Key: "self_order_enabled", Value: "true", SettingGroup: "general"})
+	}
+	var accSettingCount int64
+	db.Model(&models.Setting{}).Where("`key` = ?", "manager_accounting_access").Count(&accSettingCount)
+	if accSettingCount == 0 {
+		db.Create(&models.Setting{Key: "manager_accounting_access", Value: "false", SettingGroup: "security", OutletID: 1})
+	}
+
+	if runRepair {
+		runLegacyBootSchemaRepair(db)
+		if err := markBootSchemaRepairDone(db); err != nil {
+			log.Printf("WARNING: failed to record boot schema repair marker: %v", err)
+		}
+	}
+
+	return db
+}
+
+func runLegacyBootSchemaRepair(db *gorm.DB) {
 	// Vetted by AI - Manual Review Required by Senior Engineer/Manager
 	// Standardize historical expense categories in database to the 6 canonical categories:
 	// 1. Operasional
@@ -358,13 +441,6 @@ func Connect(cfg config.Config) *gorm.DB {
 	_ = db.Exec("UPDATE ingredients SET warehouse_stock = 0 WHERE warehouse_stock < 0")
 	_ = db.Exec("UPDATE ingredients SET current_stock = 0 WHERE current_stock < 0")
 
-	// Ensure self_order setting exists
-	var soCount int64
-	db.Model(&models.Setting{}).Where("`key` = ?", "self_order_enabled").Count(&soCount)
-	if soCount == 0 {
-		db.Create(&models.Setting{Key: "self_order_enabled", Value: "true", SettingGroup: "general"})
-	}
-
 	// Backfill: reference kosong (entri manual lama) diberi label unik per baris
 	// agar index unik reference bisa dipasang. Tanpa data loss (hanya pelabelan).
 	_ = db.Exec("UPDATE cash_books SET reference = CONCAT('manual:', id) WHERE reference = '' OR reference IS NULL")
@@ -415,13 +491,6 @@ func Connect(cfg config.Config) *gorm.DB {
 	_ = db.Exec("ALTER TABLE psak_accounts ADD COLUMN IF NOT EXISTS is_header BOOLEAN NOT NULL DEFAULT FALSE")
 	_ = db.Exec("ALTER TABLE psak_accounts ADD COLUMN IF NOT EXISTS is_contra BOOLEAN NOT NULL DEFAULT FALSE")
 	_ = db.Exec("ALTER TABLE psak_accounts ADD COLUMN IF NOT EXISTS normal_balance VARCHAR(10) NOT NULL DEFAULT 'debit'")
-
-	// Ensure manager_accounting_access setting exists (default false)
-	var accSettingCount int64
-	db.Model(&models.Setting{}).Where("`key` = ?", "manager_accounting_access").Count(&accSettingCount)
-	if accSettingCount == 0 {
-		db.Create(&models.Setting{Key: "manager_accounting_access", Value: "false", SettingGroup: "security", OutletID: 1})
-	}
 
 	// Update existing account classifications for contra accounts and naming
 	_ = db.Exec("UPDATE psak_accounts SET is_contra = TRUE, normal_balance = 'credit' WHERE code = '1202'")
@@ -512,8 +581,6 @@ func Connect(cfg config.Config) *gorm.DB {
 			WHERE jitem.account_code = '5204' AND (e.category LIKE '%Gaji%' OR e.category LIKE '%Salary%')
 		`, salaryAcc.ID)
 	}
-
-	return db
 }
 
 // ensureColumn adds a column to a table if it doesn't exist.

@@ -44,9 +44,10 @@ type Handlers struct {
 	PublicOrder      *handler.PublicOrderHandler
 }
 
+// NewHealthHandler builds the /health probe handler with bounded PingContext timeout.
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
-func SetupRoutes(r *gin.Engine, h *Handlers, db *gorm.DB) {
-	healthHandler := func(c *gin.Context) {
+func NewHealthHandler(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
 		sqlDB, err := db.DB()
 		if err != nil {
 			c.JSON(500, gin.H{"status": "error", "message": "database connection failed"})
@@ -69,6 +70,11 @@ func SetupRoutes(r *gin.Engine, h *Handlers, db *gorm.DB) {
 			stats.MaxIdleTimeClosed, stats.MaxLifetimeClosed)
 		c.JSON(200, gin.H{"status": "ok"})
 	}
+}
+
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func SetupRoutes(r *gin.Engine, h *Handlers, db *gorm.DB) {
+	healthHandler := NewHealthHandler(db)
 
 	r.GET("/health", healthHandler)
 
