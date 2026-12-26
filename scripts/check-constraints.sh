@@ -30,6 +30,7 @@ check "GOMEMLIMIT <= 512MiB"    "grep -qE 'GOMEMLIMIT=(1[0-9]{2}|[2-4][0-9]{2}|5
 check "restart loop (while true)" "grep -q 'while true'         '$ROOT/backend/start.sh'"
 check "flock anti double instance" "grep -q 'flock'             '$ROOT/backend/start.sh'"
 check "start.sh.pid ditulis"       "grep -q 'start.sh.pid'      '$ROOT/backend/start.sh'"
+check "start.sh lifecycle sandbox test (BUG-055)" "bash '$ROOT/scripts/test-start-sh-lifecycle.sh' >/dev/null 2>&1"
 check "backoff sleep dalam loop"   "grep -q 'sleep.*BACKOFF\|sleep \"\$BACKOFF\"' '$ROOT/backend/start.sh'"
 check "watchdog --max-time + retry" "grep -q -- '--max-time' '$ROOT/scripts/watchdog.sh' && grep -q 'start.sh.pid' '$ROOT/scripts/watchdog.sh'"
 

@@ -62,19 +62,27 @@ if ! flock -n 9; then
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] ERROR: backend sudah berjalan (flock terkunci di $LOCK_FILE)" >&2
   exit 1
 fi
-# Catat PID wrapper start.sh agar deploy/watchdog dapat menghentikan loop
-# sebelum respawn, sehingga backend.lock (flock) tidak tertahan proses lama.
-echo "$$" > "$SCRIPT_DIR/start.sh.pid" 2>/dev/null || true
-echo "$$" > "$SCRIPT_DIR/backend/start.sh.pid" 2>/dev/null || true
-
-# Kill any lingering process on port 8080 (pidfile dari start sebelumnya)
+# Kill any lingering process on port 8080 (pidfile dari start sebelumnya).
+# ⚠️ Vetted by SOSIOMEN - Manual Review Required by Senior Engineer/Manager
+# BUG-055: loop purge HARUS berjalan SEBELUM start.sh.pid ditulis (di bawah).
+# Pada rilis 29ccee0 PID wrapper ditulis lebih dulu, lalu loop ini membaca
+# file yang sama, melakukan kill -9 ke PID sendiri, dan menghapusnya sebelum
+# child sempat start (self-kill). Guard OLD_PID == $$ adalah defense-in-depth.
 for f in "$SCRIPT_DIR/backend/backend.pid" "$SCRIPT_DIR/backend.pid" "$SCRIPT_DIR/start.sh.pid"; do
   if [ -f "$f" ]; then
     OLD_PID=$(cat "$f" 2>/dev/null)
-    [ -n "$OLD_PID" ] && kill -9 "$OLD_PID" 2>/dev/null || true
+    if [ -n "$OLD_PID" ] && [ "$OLD_PID" != "$$" ]; then
+      kill -9 "$OLD_PID" 2>/dev/null || true
+    fi
     rm -f "$f"
   fi
 done
+
+# Catat PID wrapper start.sh agar deploy/watchdog dapat menghentikan loop
+# sebelum respawn, sehingga backend.lock (flock) tidak tertahan proses lama.
+# ⚠️ Vetted by SOSIOMEN - Manual Review Required by Senior Engineer/Manager
+echo "$$" > "$SCRIPT_DIR/start.sh.pid" 2>/dev/null || true
+echo "$$" > "$SCRIPT_DIR/backend/start.sh.pid" 2>/dev/null || true
 
 # Vetted by AI - Manual Review Required by Senior Engineer/Manager
 # Menunggu port benar-benar bebas (max 10 detik) hanya pada start awal,

@@ -191,6 +191,10 @@ fi
 # 4. STOP BACKEND GRACEFULLY (hanya setelah staging sukses!)
 echo ""
 echo "🔄 Step 4: Stopping backend gracefully..."
+# ⚠️ Vetted by SOSIOMEN - Manual Review Required by Senior Engineer/Manager
+# BUG-055: tandai jendela deploy agar watchdog (cron) tidak berpacu me-launch
+# start.sh di tengah instalasi. Isi = epoch mulai; dihapus setelah Step 10.
+date +%s > "$PROJ_DIR/.deploy-in-progress" 2>/dev/null || true
 # Hentikan wrapper start.sh terlebih dahulu agar tidak langsung respawn / mengunci flock,
 # baru hentikan child backend bila masih hidup.
 for f in "$PROJ_DIR/start.sh.pid" "$PROJ_DIR/backend/start.sh.pid" "$PROJ_DIR/backend/backend.pid" "$PROJ_DIR/backend.pid"; do
@@ -396,10 +400,21 @@ mkdir -p "$PROJ_DIR/logs"
 setsid nohup ./start.sh >> "$PROJ_DIR/logs/backend.log" 2>&1 &
 disown 2>/dev/null || true
 echo "   ✅ Backend started (PID: $!)"
-# Verify PID file was created
+# ⚠️ Vetted by SOSIOMEN - Manual Review Required by Senior Engineer/Manager
+# BUG-055: verifikasi PID WRAPPER (start.sh.pid), bukan hanya backend.pid.
+# Sebelumnya hanya backend.pid yang dicek — pada deploy 29ccee0 file itu berisi
+# child respawn wrapper lama sehingga kegagalan flock wrapper baru tertutupi
+# dan terlihat sebagai sukses. PID file yang hilang/mati sekarang dilaporkan
+# eksplisit (umumnya berarti flock tertahan wrapper lama yang belum mati).
 sleep 1
 if [ -f "$PROJ_DIR/backend/backend.pid" ]; then
     echo "   PID file created: $(cat "$PROJ_DIR/backend/backend.pid" 2>/dev/null)"
+fi
+WRAPPER_PID=$(cat "$PROJ_DIR/start.sh.pid" 2>/dev/null || cat "$PROJ_DIR/backend/start.sh.pid" 2>/dev/null || echo "")
+if [ -n "$WRAPPER_PID" ] && kill -0 "$WRAPPER_PID" 2>/dev/null; then
+    echo "   ✅ start.sh.pid OK: wrapper PID $WRAPPER_PID hidup"
+else
+    echo "   ⚠️  PERINGATAN: start.sh.pid tidak ada/PID tidak hidup — wrapper baru kemungkinan gagal flock (cek logs/backend.log). Backend mungkin dilayani wrapper lama."
 fi
 
 # 10. WAIT & HEALTH CHECK
@@ -438,6 +453,10 @@ fi
 # Vetted by AI - Manual Review Required by Senior Engineer/Manager
 WEB_HEALTH=$(health_code https://sosiomen.com/health)
 echo "   Web proxy health: HTTP $WEB_HEALTH (https://sosiomen.com/health)"
+
+# ⚠️ Vetted by SOSIOMEN - Manual Review Required by Senior Engineer/Manager
+# BUG-055: deploy selesai — hapus marker agar watchdog aktif kembali.
+rm -f "$PROJ_DIR/.deploy-in-progress" 2>/dev/null || true
 
 # 11. CLEANUP OLD BACKUPS (keep last 5)
 echo ""

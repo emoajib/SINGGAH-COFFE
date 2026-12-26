@@ -32,6 +32,26 @@ done
 # 2. Jika health tetap gagal 3x berturut-turut, catat insiden dan lakukan recovery
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] [WARN] Backend unhealth/down (HTTP $HEALTH setelah 3x cek). Memulai auto-recovery..." >> "$LOG_FILE"
 
+# ⚠️ Vetted by SOSIOMEN - Manual Review Required by Senior Engineer/Manager
+# BUG-055: jangan berpacu dengan update-webhosting.sh yang sedang berjalan.
+# Deploy menulis epoch mulai-deploy ke .deploy-in-progress sebelum menghentikan
+# backend; selama marker berumur < 10 menit, watchdog keluar tanpa recovery
+# (deploy yang gagal meninggalkan marker basi akan diabaikan setelah 10 menit).
+DEPLOY_MARKER="$PROJ_DIR/.deploy-in-progress"
+if [ -f "$DEPLOY_MARKER" ]; then
+  MARKER_TS=$(cat "$DEPLOY_MARKER" 2>/dev/null || echo "")
+  case "$MARKER_TS" in
+    ''|*[!0-9]*) ;;
+    *)
+      MARKER_AGE=$(( $(date +%s) - MARKER_TS ))
+      if [ "$MARKER_AGE" -ge 0 ] && [ "$MARKER_AGE" -lt 600 ]; then
+        echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] Deploy sedang berjalan (marker umur ${MARKER_AGE}s) — auto-recovery dilewati." >> "$LOG_FILE"
+        exit 0
+      fi
+      ;;
+  esac
+fi
+
 cd "$PROJ_DIR"
 
 # Matikan wrapper start.sh lebih dulu (supaya melepas flock backend.lock dan
