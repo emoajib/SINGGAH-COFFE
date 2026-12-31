@@ -58,6 +58,16 @@ type CashSourceBreakdown struct {
 	ClosingQRIS  float64 `json:"closing_qris"`
 	ClosingOther float64 `json:"closing_other"`
 
+	// Total otoritatif dari backend (BUG-057) — frontend WAJIB memakai field
+	// ini dan tidak menjumlahkan komponen per-metode sendiri, agar angka
+	// kartu, tabel, dan ekspor selalu identik dengan backend.
+	OpeningTotal     float64 `json:"opening_total"`
+	SalesTotal       float64 `json:"sales_total"`
+	OtherIncomeTotal float64 `json:"other_income_total"`
+	IncomeTotal      float64 `json:"income_total"`
+	ExpenseTotal     float64 `json:"expense_total"`
+	ClosingTotal     float64 `json:"closing_total"`
+
 	Revenue          float64 `json:"revenue"`
 	Cogs             float64 `json:"cogs"`
 	GrossProfit      float64 `json:"gross_profit"`

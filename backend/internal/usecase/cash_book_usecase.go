@@ -26,15 +26,76 @@ func NewCashBookUsecase(db *gorm.DB) *CashBookUsecase {
 	}
 }
 
+// mapCashBookMethod memetakan metode pembayaran order ke metode Buku Kas.
+// BUG-057: Transfer masuk bucket QRIS/Bank (satu definisi di semua lapisan:
+// Buku Kas, Sumber Dana, dan kartu frontend QRIS+Transfer).
 func mapCashBookMethod(paymentMethod string) string {
-	switch paymentMethod {
-	case "Cash":
+	switch strings.ToLower(strings.TrimSpace(paymentMethod)) {
+	case "cash":
 		return "Cash"
-	case "QRIS":
+	case "qris", "transfer":
 		return "QRIS"
 	default:
 		return "Lainnya"
 	}
+}
+
+// normalizeCashBookMethod menormalkan & memvalidasi metode entri manual.
+// Mengembalikan error untuk metode di luar daftar kanonis.
+func normalizeCashBookMethod(method string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(method)) {
+	case "cash":
+		return "Cash", nil
+	case "qris", "transfer":
+		return "QRIS", nil
+	case "lainnya":
+		return "Lainnya", nil
+	default:
+		return "", fmt.Errorf("metode tidak valid: %s", method)
+	}
+}
+
+// normalizeCashBookCategory menormalkan kategori entri Buku Kas.
+// Kategori khusus "Kasbon" & "Bagi Hasil Owner" dipertahankan apa adanya
+// (bucket Sumber Dana memisahkannya); sisanya memakai NormalizeCategory.
+func normalizeCashBookCategory(cat string) string {
+	lower := strings.ToLower(strings.TrimSpace(cat))
+	switch {
+	case lower == "kasbon" || strings.HasPrefix(lower, "kasbon"):
+		return "Kasbon"
+	case strings.HasPrefix(lower, "bagi hasil owner"):
+		return "Bagi Hasil Owner"
+	case strings.HasPrefix(lower, "bagi hasil"):
+		return "Gaji & Upah"
+	default:
+		return NormalizeCategory(cat)
+	}
+}
+
+// validateCashBookEntry memvalidasi & menormalkan entri Buku Kas sebelum tulis.
+// Dipakai Create/Update agar data tidak valid tidak pernah mencapai DB
+// (selain validasi binding di handler).
+func validateCashBookEntry(c *entity.CashBook) error {
+	if c.Amount <= 0 {
+		return fmt.Errorf("nominal harus lebih dari 0")
+	}
+	t := strings.ToLower(strings.TrimSpace(c.Type))
+	if t != "income" && t != "expense" {
+		return fmt.Errorf("tipe tidak valid: %s (harus income/expense)", c.Type)
+	}
+	c.Type = t
+	method, err := normalizeCashBookMethod(c.Method)
+	if err != nil {
+		return err
+	}
+	c.Method = method
+	switch strings.TrimSpace(c.SubType) {
+	case "", "investor_capital", "investor_loan", "loan_payment":
+	default:
+		return fmt.Errorf("sub_type tidak valid: %s", c.SubType)
+	}
+	c.Category = normalizeCashBookCategory(c.Category)
+	return nil
 }
 
 func (uc *CashBookUsecase) GetAllFiltered(start, end, method, tipe, category string, outletID ...uint) ([]entity.CashBookResponse, error) {
@@ -63,6 +124,10 @@ func (uc *CashBookUsecase) GetByID(id uint, outletID ...uint) (*entity.CashBookR
 }
 
 func (uc *CashBookUsecase) Create(c *entity.CashBook, outletID ...uint) (*entity.CashBookResponse, error) {
+	// BUG-057: validasi & normalisasi di usecase (defense-in-depth selain binding).
+	if err := validateCashBookEntry(c); err != nil {
+		return nil, err
+	}
 	if c.Date.IsZero() {
 		c.Date = time.Now()
 	}
@@ -120,6 +185,10 @@ func (uc *CashBookUsecase) Create(c *entity.CashBook, outletID ...uint) (*entity
 }
 
 func (uc *CashBookUsecase) Update(id uint, c *entity.CashBook, outletID ...uint) (*entity.CashBookResponse, error) {
+	// BUG-057: validasi & normalisasi sebelum menimpa entri lama.
+	if err := validateCashBookEntry(c); err != nil {
+		return nil, err
+	}
 	existing, err := uc.cashBookRepo.FindByID(id)
 	if err != nil {
 		return nil, err
@@ -399,13 +468,21 @@ type ExchangeCashResult struct {
 // Total saldo keseluruhan tidak berubah (net-zero), hanya distribusi Cash vs QRIS.
 // Tidak berdampak ke P&L karena bukan pendapatan/pengeluaran operasional.
 func (uc *CashBookUsecase) ExchangeCash(req ExchangeCashRequest, outletID uint, createdBy uint) (*ExchangeCashResult, error) {
-	if req.FromMethod == req.ToMethod {
-		return nil, fmt.Errorf("metode asal dan tujuan tidak boleh sama")
-	}
-	validMethods := map[string]bool{"Cash": true, "QRIS": true, "Lainnya": true, "Transfer": true}
-	if !validMethods[req.FromMethod] || !validMethods[req.ToMethod] {
+	// BUG-057: normalisasi metode (Transfer → QRIS) sebelum cek kesamaan,
+	// supaya Transfer↔QRIS tidak tercatat sebagai tukar kas semu.
+	fromMethod, err := normalizeCashBookMethod(req.FromMethod)
+	if err != nil {
 		return nil, fmt.Errorf("metode tidak valid: %s → %s", req.FromMethod, req.ToMethod)
 	}
+	toMethod, err := normalizeCashBookMethod(req.ToMethod)
+	if err != nil {
+		return nil, fmt.Errorf("metode tidak valid: %s → %s", req.FromMethod, req.ToMethod)
+	}
+	if fromMethod == toMethod {
+		return nil, fmt.Errorf("metode asal dan tujuan tidak boleh sama")
+	}
+	req.FromMethod = fromMethod
+	req.ToMethod = toMethod
 	if req.Amount <= 0 {
 		return nil, fmt.Errorf("jumlah harus lebih dari 0")
 	}
@@ -421,7 +498,7 @@ func (uc *CashBookUsecase) ExchangeCash(req ExchangeCashRequest, outletID uint, 
 	fullDesc := fmt.Sprintf("[TUKAR KAS] %s → %s: %s", req.FromMethod, req.ToMethod, desc)
 
 	var debitEntry, creditEntry entity.CashBook
-	err := uc.db.Transaction(func(tx *gorm.DB) error {
+	err = uc.db.Transaction(func(tx *gorm.DB) error {
 		repo := postgres.NewCashBookRepository(tx)
 
 		debitEntry = entity.CashBook{

@@ -1393,6 +1393,7 @@ func (uc *ProfitSharingUsecase) Preview(start, end string, outletID uint, ratio 
 			DihitungPada:      time.Now().Format("2006-01-02 15:04:05"),
 			BasisType:         period.BasisType,
 			OwnerPct:          period.OwnerPct,
+			PoolPct:           period.PoolPct,
 			People:            people,
 			Shifts:            shiftBreakdown,
 		},
@@ -1429,7 +1430,7 @@ func (uc *ProfitSharingUsecase) PreviewReadOnly(start, end string, outletID uint
 			SelisihPendapatan: result.SelisihPendapatan, SelisihCogs: result.SelisihCogs,
 			BasisDistributed: result.BasisDistributed, BasisUnmapped: result.BasisUnmapped,
 			DihitungPada: time.Now().Format("2006-01-02 15:04:05"),
-			BasisType:    pc.basisType, OwnerPct: pc.ownerPct,
+			BasisType:    pc.basisType, OwnerPct: pc.ownerPct, PoolPct: pc.poolPct,
 			People: people, Shifts: pc.shiftBreakdown,
 		},
 	}, nil

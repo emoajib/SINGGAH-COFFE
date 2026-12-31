@@ -228,6 +228,9 @@ export default function ProfitSharing() {
   const [ratio, setRatio] = useState(50)
   const [basisType, setBasisType] = useState("net")
   const [ownerPct, setOwnerPct] = useState(60)
+  // Pool barista diturunkan dari Owner % (satu kontrol porsi di UI);
+  // state ratio dipertahankan hanya untuk kompatibilitas parameter API lama.
+  useEffect(() => { setRatio(100 - ownerPct) }, [ownerPct])
   const [people, setPeople] = useState<ProfitSharingPerson[]>([
     { id: 0, period_id: 0, name: "Owner", role: "owner", share_pct: 60, amount: 0, is_on_leave: false, leave_reduction: 0, leave_days: 0, leave_dates: "" },
   ])
@@ -1366,7 +1369,7 @@ export default function ProfitSharing() {
                   </span>
                 </div>
               )}
-              <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-gray-700 mb-1">Tanggal Mulai</label>
                   <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
@@ -1382,10 +1385,6 @@ export default function ProfitSharing() {
                 <div>
                   <label className="block text-xs font-semibold text-gray-700 mb-1">Jam Akhir</label>
                   <Input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Rasio Keeper (%)</label>
-                  <Input type="number" min={0} max={100} value={ratio} onChange={(e) => setRatio(Number(e.target.value))} />
                 </div>
               </div>
 
@@ -1845,7 +1844,7 @@ export default function ProfitSharing() {
                         <tr key={p.id} className="border-b hover:bg-slate-50/70 transition-colors">
                           <td className="py-3 px-3">
                             <div className="font-semibold text-slate-900">{formatDateTime(p.period_start)} — {formatDateTime(p.period_end)}</div>
-                            <span className="text-[10px] text-slate-500">Basis: {p.basis_type === 'gross' ? 'Laba Kotor' : 'Laba Bersih'} (Rasio {p.ratio}%)</span>
+                            <span className="text-[10px] text-slate-500">Basis: {p.basis_type === 'gross' ? 'Laba Kotor' : 'Laba Bersih'} (Pool Barista {p.pool_pct ?? 100 - p.owner_pct}%)</span>
                           </td>
                           <td className="py-3 px-3 text-right font-medium">{formatNumber(p.basis_amount)}</td>
                           <td className="py-3 px-3 text-right font-medium">{formatNumber(p.net_profit)}</td>
@@ -2468,7 +2467,7 @@ export default function ProfitSharing() {
                     <span className="text-xs font-bold text-amber-800 uppercase tracking-wider block">Dasar Nilai Bagi Hasil</span>
                     <p className="text-lg font-extrabold text-amber-950 mt-0.5">Rp {formatNumber(basisCalcVal)}</p>
                     <span className="text-[11px] text-amber-800">
-                      Basis: {isGross ? 'Laba Kotor' : 'Laba Bersih'} (Rasio Keeper {detailPeriod.ratio}%)
+                      Basis: {isGross ? 'Laba Kotor' : 'Laba Bersih'} (Pool Barista {detailPeriod.pool_pct ?? 100 - detailPeriod.owner_pct}%)
                     </span>
                   </div>
 
@@ -2792,7 +2791,7 @@ export default function ProfitSharing() {
                   <div>
                     <span className="text-xs font-bold text-indigo-900 uppercase tracking-wider">Dasar Nilai Bagi Hasil:</span>
                     <p className="text-sm text-indigo-700">
-                      Basis: {preview.calculation.basis_type === 'gross' ? 'Laba Kotor' : 'Laba Bersih'} (Rasio {preview.calculation.ratio}%)
+                      Basis: {preview.calculation.basis_type === 'gross' ? 'Laba Kotor' : 'Laba Bersih'} (Pool Barista {preview.calculation.pool_pct ?? 100 - preview.calculation.owner_pct}%)
                     </p>
                     {preview.calculation.dihitung_pada && (
                       <p className="text-[10px] text-indigo-500">Dihitung pada {preview.calculation.dihitung_pada}</p>

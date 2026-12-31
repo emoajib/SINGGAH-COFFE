@@ -44,6 +44,12 @@ func setupPermRouter(t *testing.T, role string) (*gin.Engine, *usecase.Permissio
 	r.GET("/api/users", RoleMiddleware("owner"), ok)
 	r.POST("/api/settings", RoleMiddleware("owner"), ok)
 	r.PUT("/api/production-targets", RoleMiddleware("owner", "manager"), ok)
+	// BUG-056: bagi hasil — manajer read-only (lihat draft owner, tidak memproses).
+	r.GET("/api/profit-sharing", RoleMiddleware("owner", "manager"), ok)
+	r.GET("/api/profit-sharing/:id/people", RoleMiddleware("owner", "manager"), ok)
+	r.POST("/api/profit-sharing/draft", RoleMiddleware("owner"), ok)
+	r.POST("/api/profit-sharing/:id/finalize", RoleMiddleware("owner"), ok)
+	r.POST("/api/profit-sharing/:id/mark-paid", RoleMiddleware("owner"), ok)
 	return r, uc
 }
 
@@ -69,12 +75,20 @@ func TestBUG037_UnmappedRoutesKeepLegacyAccess(t *testing.T) {
 
 // Default matrix sesuai tabel Hak Akses yang disetujui owner (2026-12-06):
 // Manajer: Laporan & BEP = Kelola, tetapi modul terkunci tetap owner-only.
+// BUG-056 (2026-12-31): manajer read-only untuk bagi hasil — boleh melihat
+// daftar & rincian draft owner, tidak boleh memproses (draft/finalize/paid).
 func TestPermissionDefaultsMatchApprovedMatrix(t *testing.T) {
 	r, _ := setupPermRouter(t, "manager")
 	assert.Equal(t, http.StatusOK, do(r, http.MethodGet, "/api/reports/sales-summary"))
 	assert.Equal(t, http.StatusForbidden, do(r, http.MethodGet, "/api/users"))
 	assert.Equal(t, http.StatusForbidden, do(r, http.MethodPost, "/api/settings"))
 	assert.Equal(t, http.StatusOK, do(r, http.MethodPut, "/api/production-targets"))
+	// BUG-056: lihat draft owner boleh, memproses tidak.
+	assert.Equal(t, http.StatusOK, do(r, http.MethodGet, "/api/profit-sharing"))
+	assert.Equal(t, http.StatusOK, do(r, http.MethodGet, "/api/profit-sharing/57/people"))
+	assert.Equal(t, http.StatusForbidden, do(r, http.MethodPost, "/api/profit-sharing/draft"))
+	assert.Equal(t, http.StatusForbidden, do(r, http.MethodPost, "/api/profit-sharing/57/finalize"))
+	assert.Equal(t, http.StatusForbidden, do(r, http.MethodPost, "/api/profit-sharing/57/mark-paid"))
 }
 
 // BUG-042: pemetaan path → modul harus benar, kalau tidak nilai di UI bohong.

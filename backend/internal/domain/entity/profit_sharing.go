@@ -200,6 +200,9 @@ type Calculation struct {
 	DihitungPada    string                `json:"dihitung_pada"`
 	BasisType     string                `json:"basis_type"`
 	OwnerPct      float64               `json:"owner_pct"`
+	// PoolPct = 100 - OwnerPct (divalidasi backend). Field kanonis untuk
+	// ditampilkan UI; Ratio adalah parameter legacy keeper% single-pool.
+	PoolPct       float64               `json:"pool_pct"`
 	People        []ProfitSharingPerson `json:"people"`
 	// Vetted by AI - Manual Review Required by Senior Engineer/Manager
 	// Shifts berisi rincian Two-Tier per shift (hanya terisi pada mode multi-shift).

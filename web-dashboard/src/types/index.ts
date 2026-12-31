@@ -726,6 +726,7 @@ export interface ProfitSharingCalculation {
   dihitung_pada?: string
   basis_type: string
   owner_pct: number
+  pool_pct?: number
   people: ProfitSharingPerson[]
   basis_distributed?: number
   basis_unmapped?: number
@@ -998,6 +999,14 @@ export interface CashSourceBreakdown {
   closing_cash: number
   closing_qris: number
   closing_other: number
+
+  // BUG-057: total otoritatif dari backend (opsional untuk kompatibilitas)
+  opening_total?: number
+  sales_total?: number
+  other_income_total?: number
+  income_total?: number
+  expense_total?: number
+  closing_total?: number
 
   revenue: number
   cogs: number

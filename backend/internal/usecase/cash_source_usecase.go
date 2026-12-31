@@ -10,12 +10,13 @@ import (
 )
 
 // methodIndex memetakan metode pembayaran Buku Kas ke kolom laporan:
-// 0=Cash, 1=QRIS, 2=Lainnya (Transfer, dll.).
+// 0=Cash, 1=QRIS/Bank (termasuk Transfer), 2=Lainnya.
+// BUG-057: Transfer satu bucket dengan QRIS di semua lapisan.
 func methodIndex(method string) int {
 	switch strings.ToLower(strings.TrimSpace(method)) {
 	case "cash":
 		return 0
-	case "qris":
+	case "qris", "transfer":
 		return 1
 	default:
 		return 2
@@ -129,6 +130,14 @@ func SummarizeCashSources(rows []entity.CashSourceRow, start, end string) *entit
 		ClosingCash:       math.Round(opening[0] + income[0] - expense[0]),
 		ClosingQRIS:       math.Round(opening[1] + income[1] - expense[1]),
 		ClosingOther:      math.Round(opening[2] + income[2] - expense[2]),
+		// BUG-057: total = jumlah komponen yang sudah dibulatkan per metode,
+		// agar frontend tidak perlu (dan tidak boleh) menjumlah sendiri.
+		OpeningTotal:     math.Round(opening[0]) + math.Round(opening[1]) + math.Round(opening[2]),
+		SalesTotal:       math.Round(sales[0]) + math.Round(sales[1]) + math.Round(sales[2]),
+		OtherIncomeTotal: math.Round(otherIncome[0]) + math.Round(otherIncome[1]) + math.Round(otherIncome[2]),
+		IncomeTotal:      math.Round(income[0]) + math.Round(income[1]) + math.Round(income[2]),
+		ExpenseTotal:     math.Round(expense[0]) + math.Round(expense[1]) + math.Round(expense[2]),
+		ClosingTotal:     math.Round(opening[0]+income[0]-expense[0]) + math.Round(opening[1]+income[1]-expense[1]) + math.Round(opening[2]+income[2]-expense[2]),
 		ExpenseCategories: sortedCategories(expenseBucket, expenseOrder),
 		IncomeCategories:  sortedCategories(incomeBucket, incomeOrder),
 		KasbonCategories:  sortedCategories(kasbonBucket, kasbonOrder),

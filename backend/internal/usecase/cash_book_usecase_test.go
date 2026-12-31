@@ -116,3 +116,33 @@ func TestCashBookUsecase_OutletScoped(t *testing.T) {
 	}, 1)
 	assert.NoError(t, err)
 }
+
+// BUG-057: validasi usecase menolak nominal/metode/tipe tidak valid, dan
+// menormalkan Transfer→QRIS serta kategori Kasbon dipertahankan (bukan Lainnya).
+func TestCashBookUsecase_ValidationAndNormalization(t *testing.T) {
+	db := setupSimulationDB(t)
+	uc := NewCashBookUsecase(db)
+	when := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+
+	_, err := uc.Create(&entity.CashBook{Date: when, Method: "Cash", Type: "income", Amount: 0, Description: "nol"}, 1)
+	assert.Error(t, err)
+
+	_, err = uc.Create(&entity.CashBook{Date: when, Method: "Bitcoin", Type: "income", Amount: 1000, Description: "metode aneh"}, 1)
+	assert.Error(t, err)
+
+	_, err = uc.Create(&entity.CashBook{Date: when, Method: "Cash", Type: "transfer", Amount: 1000, Description: "tipe aneh"}, 1)
+	assert.Error(t, err)
+
+	created, err := uc.Create(&entity.CashBook{
+		Date: when, Method: "Transfer", Type: "expense", Category: "Kasbon", Amount: 250000, Description: "Kasbon ADIL",
+	}, 1)
+	require.NoError(t, err)
+	assert.Equal(t, "QRIS", created.Method, "Transfer ternormalisasi ke bucket QRIS")
+	assert.Equal(t, "Kasbon", created.Category, "kategori Kasbon dipertahankan, tidak menjadi Lainnya")
+
+	// Update dengan nominal tidak valid juga ditolak.
+	_, err = uc.Update(created.ID, &entity.CashBook{
+		Date: when, Method: "QRIS", Type: "expense", Amount: -5, Description: "negatif",
+	}, 1)
+	assert.Error(t, err)
+}

@@ -89,23 +89,23 @@ export default function CashSourceBreakdownPanel({ startDate, endDate, hidePerio
             [],
             ["Keterangan", "Cash", "QRIS", "Lainnya", "Total"],
             ["SALDO AWAL", data.opening_cash, data.opening_qris, data.opening_other,
-                data.opening_cash + data.opening_qris + data.opening_other],
+                data.opening_total ?? data.opening_cash + data.opening_qris + data.opening_other],
             [],
             ["PEMASUKAN", "", "", "", ""],
             ["Penjualan", data.sales_cash, data.sales_qris, data.sales_other,
-                data.sales_cash + data.sales_qris + data.sales_other],
+                data.sales_total ?? data.sales_cash + data.sales_qris + data.sales_other],
             ["Pemasukan lain", data.other_income_cash, data.other_income_qris, data.other_income_other,
-                data.other_income_cash + data.other_income_qris + data.other_income_other],
+                data.other_income_total ?? data.other_income_cash + data.other_income_qris + data.other_income_other],
             ["Total pemasukan", data.income_cash, data.income_qris, data.income_other,
-                data.income_cash + data.income_qris + data.income_other],
+                data.income_total ?? data.income_cash + data.income_qris + data.income_other],
             [],
             ["PENGELUARAN PER KATEGORI", "", "", "", ""],
             ...data.expense_categories.map((c) => [c.category, c.cash, c.qris, c.other, c.total]),
             ["Total pengeluaran", data.expense_cash, data.expense_qris, data.expense_other,
-                data.expense_cash + data.expense_qris + data.expense_other],
+                data.expense_total ?? data.expense_cash + data.expense_qris + data.expense_other],
             [],
             ["SALDO AKHIR", data.closing_cash, data.closing_qris, data.closing_other,
-                data.closing_cash + data.closing_qris + data.closing_other],
+                data.closing_total ?? data.closing_cash + data.closing_qris + data.closing_other],
             [],
             ["RINGKASAN MARGIN (LAPORAN LABA RUGI)", "Jumlah (IDR)"],
             ["Penjualan (omzet)", data.revenue],
@@ -278,7 +278,7 @@ export default function CashSourceBreakdownPanel({ startDate, endDate, hidePerio
                             </CardHeader>
                             <CardContent>
                                 <div className="text-lg font-bold text-slate-900 tabular-nums">
-                                    {rp(data.opening_cash + data.opening_qris + data.opening_other)}
+                                    {rp(data.opening_total ?? data.opening_cash + data.opening_qris + data.opening_other)}
                                 </div>
                                 <div className="text-[11px] text-slate-600 mt-1">Cash {rp(data.opening_cash)} · QRIS {rp(data.opening_qris)}</div>
                             </CardContent>
@@ -291,7 +291,7 @@ export default function CashSourceBreakdownPanel({ startDate, endDate, hidePerio
                             </CardHeader>
                             <CardContent>
                                 <div className="text-lg font-bold text-emerald-900 tabular-nums">
-                                    {rp(data.income_cash + data.income_qris + data.income_other)}
+                                    {rp(data.income_total ?? data.income_cash + data.income_qris + data.income_other)}
                                 </div>
                                 <div className="text-[11px] text-emerald-700 mt-1">Cash {rp(data.income_cash)} · QRIS {rp(data.income_qris)}</div>
                             </CardContent>
@@ -304,7 +304,7 @@ export default function CashSourceBreakdownPanel({ startDate, endDate, hidePerio
                             </CardHeader>
                             <CardContent>
                                 <div className="text-lg font-bold text-rose-900 tabular-nums">
-                                    {rp(data.expense_cash + data.expense_qris + data.expense_other)}
+                                    {rp(data.expense_total ?? data.expense_cash + data.expense_qris + data.expense_other)}
                                 </div>
                                 <div className="text-[11px] text-rose-700 mt-1">Cash {rp(data.expense_cash)} · QRIS {rp(data.expense_qris)}</div>
                             </CardContent>
@@ -317,7 +317,7 @@ export default function CashSourceBreakdownPanel({ startDate, endDate, hidePerio
                             </CardHeader>
                             <CardContent>
                                 <div className={`text-lg font-bold tabular-nums ${data.closing_cash + data.closing_qris >= 0 ? "text-blue-900" : "text-red-700"}`}>
-                                    {rp(data.closing_cash + data.closing_qris + data.closing_other)}
+                                    {rp(data.closing_total ?? data.closing_cash + data.closing_qris + data.closing_other)}
                                 </div>
                                 <div className="text-[11px] text-blue-700 mt-1 flex flex-col gap-0.5">
                                     <span className="flex items-center gap-1"><Banknote className="w-3 h-3" /> Cash {rp(data.closing_cash)}</span>
@@ -349,7 +349,7 @@ export default function CashSourceBreakdownPanel({ startDate, endDate, hidePerio
                                             <td className="py-2 px-2 text-right tabular-nums">{rp(data.opening_qris)}</td>
                                             <td className="py-2 px-2 text-right tabular-nums text-slate-500">{rp(data.opening_other)}</td>
                                             <td className="py-2 pl-2 text-right font-semibold tabular-nums">
-                                                {rp(data.opening_cash + data.opening_qris + data.opening_other)}
+                                                {rp(data.opening_total ?? data.opening_cash + data.opening_qris + data.opening_other)}
                                             </td>
                                         </tr>
 
@@ -362,7 +362,7 @@ export default function CashSourceBreakdownPanel({ startDate, endDate, hidePerio
                                             <td className="py-2 px-2 text-right tabular-nums">{rp(data.sales_qris)}</td>
                                             <td className="py-2 px-2 text-right tabular-nums text-slate-500">{rp(data.sales_other)}</td>
                                             <td className="py-2 pl-2 text-right font-semibold tabular-nums">
-                                                {rp(data.sales_cash + data.sales_qris + data.sales_other)}
+                                                {rp(data.sales_total ?? data.sales_cash + data.sales_qris + data.sales_other)}
                                             </td>
                                         </tr>
                                         <tr className="border-b hover:bg-amber-50/40">
@@ -371,7 +371,7 @@ export default function CashSourceBreakdownPanel({ startDate, endDate, hidePerio
                                             <td className="py-2 px-2 text-right tabular-nums">{rp(data.other_income_qris)}</td>
                                             <td className="py-2 px-2 text-right tabular-nums text-slate-500">{rp(data.other_income_other)}</td>
                                             <td className="py-2 pl-2 text-right font-semibold tabular-nums">
-                                                {rp(data.other_income_cash + data.other_income_qris + data.other_income_other)}
+                                                {rp(data.other_income_total ?? data.other_income_cash + data.other_income_qris + data.other_income_other)}
                                             </td>
                                         </tr>
                                         <tr className="border-b bg-emerald-50/50">
@@ -380,7 +380,7 @@ export default function CashSourceBreakdownPanel({ startDate, endDate, hidePerio
                                             <td className="py-2 px-2 text-right font-semibold tabular-nums text-emerald-800">{rp(data.income_qris)}</td>
                                             <td className="py-2 px-2 text-right font-semibold tabular-nums text-emerald-700">{rp(data.income_other)}</td>
                                             <td className="py-2 pl-2 text-right font-bold tabular-nums text-emerald-900">
-                                                {rp(data.income_cash + data.income_qris + data.income_other)}
+                                                {rp(data.income_total ?? data.income_cash + data.income_qris + data.income_other)}
                                             </td>
                                         </tr>
 
@@ -400,7 +400,7 @@ export default function CashSourceBreakdownPanel({ startDate, endDate, hidePerio
                                             <td className="py-2 px-2 text-right font-semibold tabular-nums text-rose-800">{rp(data.expense_qris)}</td>
                                             <td className="py-2 px-2 text-right font-semibold tabular-nums text-rose-700">{rp(data.expense_other)}</td>
                                             <td className="py-2 pl-2 text-right font-bold tabular-nums text-rose-900">
-                                                {rp(data.expense_cash + data.expense_qris + data.expense_other)}
+                                                {rp(data.expense_total ?? data.expense_cash + data.expense_qris + data.expense_other)}
                                             </td>
                                         </tr>
 
@@ -410,7 +410,7 @@ export default function CashSourceBreakdownPanel({ startDate, endDate, hidePerio
                                             <td className="py-3 px-2 text-right font-bold tabular-nums text-blue-900">{rp(data.closing_qris)}</td>
                                             <td className="py-3 px-2 text-right font-bold tabular-nums text-blue-800">{rp(data.closing_other)}</td>
                                             <td className="py-3 pl-2 text-right font-bold tabular-nums text-blue-950">
-                                                {rp(data.closing_cash + data.closing_qris + data.closing_other)}
+                                                {rp(data.closing_total ?? data.closing_cash + data.closing_qris + data.closing_other)}
                                             </td>
                                         </tr>
                                     </tbody>

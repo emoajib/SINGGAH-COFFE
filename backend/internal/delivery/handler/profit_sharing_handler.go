@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"singgah-pos-backend/internal/domain/entity"
 	"singgah-pos-backend/internal/usecase"
@@ -54,7 +55,16 @@ func (h *ProfitSharingHandler) Preview(c *gin.Context) {
 		}
 	}
 
-	preview, err := h.usecase.Preview(start, end, outletID, ratio, basisType, ownerPct, people)
+	// BUG-056: Preview() biasa ikut MEYIMPAN draft (computeAndPersistDraft).
+	// Hanya owner yang boleh melakukan itu; role lain (manajer read-only)
+	// diarahkan ke perhitungan simulasi yang tidak menyimpan apa pun,
+	// walau endpoint ini terdaftar untuk owner+manager.
+	var preview *entity.ProfitSharingPreview
+	if strings.EqualFold(strings.TrimSpace(getUserRole(c)), "owner") {
+		preview, err = h.usecase.Preview(start, end, outletID, ratio, basisType, ownerPct, people)
+	} else {
+		preview, err = h.usecase.PreviewReadOnly(start, end, outletID, ratio, basisType, ownerPct, people)
+	}
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
