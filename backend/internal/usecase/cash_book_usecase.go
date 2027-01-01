@@ -429,6 +429,7 @@ func (uc *CashBookUsecase) SyncFromTransactions(outletID uint) (*CashBookSyncRes
 				Date:        r.OpenedAt,
 				Method:      "Cash",
 				Type:        "income",
+				Category:    "Modal Awal Laci",
 				Amount:      r.OpeningAmount,
 				Description: fmt.Sprintf("Modal Awal Kasir (%s)", cashier),
 				Reference:   fmt.Sprintf("cash_register_open:%d", r.ID),
@@ -506,6 +507,7 @@ func (uc *CashBookUsecase) ExchangeCash(req ExchangeCashRequest, outletID uint, 
 			Date:        req.Date,
 			Method:      req.FromMethod,
 			Type:        "expense",
+			Category:    "Tukar Kas",
 			Amount:      req.Amount,
 			Description: fullDesc,
 			Reference:   ref + ":out",
@@ -520,12 +522,35 @@ func (uc *CashBookUsecase) ExchangeCash(req ExchangeCashRequest, outletID uint, 
 			Date:        req.Date,
 			Method:      req.ToMethod,
 			Type:        "income",
+			Category:    "Tukar Kas",
 			Amount:      req.Amount,
 			Description: fullDesc,
 			Reference:   ref + ":in",
 			CreatedBy:   createdBy,
 		}
-		return repo.Create(&creditEntry)
+		if err := repo.Create(&creditEntry); err != nil {
+			return err
+		}
+
+		// Fase 3: emit jurnal PSAK untuk mutasi antar akun kas (DR tujuan / CR asal)
+		// secara atomik melalui outbox.
+		outboxRepo := postgres.NewOutboxRepository(tx)
+		return outboxRepo.Create(&entity.EventOutbox{
+			EventType:     "cash_book.exchanged",
+			ReferenceType: "cash_exchange",
+			ReferenceID:   debitEntry.ID,
+			Payload: mustMarshal(map[string]interface{}{
+				"debit_cash_book_id":  debitEntry.ID,
+				"credit_cash_book_id": creditEntry.ID,
+				"from_method":         req.FromMethod,
+				"to_method":           req.ToMethod,
+				"amount":              req.Amount,
+				"outlet_id":           outletID,
+				"date":                req.Date.Format("2006-01-02"),
+				"description":         fullDesc,
+			}),
+			Status: "pending",
+		})
 	})
 	if err != nil {
 		return nil, err

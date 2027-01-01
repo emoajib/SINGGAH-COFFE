@@ -347,6 +347,8 @@ func (r *cashBookRepository) SumBySource(start, end string, outletID ...uint) ([
 			WHEN reference LIKE 'profit-sharing-owner:%' THEN 'Bagi Hasil Owner'
 			WHEN reference LIKE 'profit-sharing:%' THEN 'Gaji & Upah'
 			WHEN reference LIKE 'cashbon:%' THEN 'Kasbon'
+			WHEN reference LIKE 'cash_register_open:%' THEN 'Modal Awal Laci'
+			WHEN reference LIKE 'exchange:%' THEN 'Tukar Kas'
 			ELSE 'Lainnya'
 		END AS category,
 		CASE WHEN reference LIKE 'order:%' THEN 1 ELSE 0 END AS is_sales,

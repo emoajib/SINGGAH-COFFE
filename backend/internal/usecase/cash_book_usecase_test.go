@@ -35,10 +35,12 @@ func TestCashBookUsecase_ExchangeCash(t *testing.T) {
 
 		assert.Equal(t, "expense", res.DebitEntry.Type)
 		assert.Equal(t, "Cash", res.DebitEntry.Method)
+		assert.Equal(t, "Tukar Kas", res.DebitEntry.Category)
 		assert.Equal(t, float64(200000), res.DebitEntry.Amount)
 
 		assert.Equal(t, "income", res.CreditEntry.Type)
 		assert.Equal(t, "QRIS", res.CreditEntry.Method)
+		assert.Equal(t, "Tukar Kas", res.CreditEntry.Category)
 		assert.Equal(t, float64(200000), res.CreditEntry.Amount)
 
 		// Verify in DB directly
@@ -46,6 +48,13 @@ func TestCashBookUsecase_ExchangeCash(t *testing.T) {
 		err = db.Where("outlet_id = ?", outletID).Find(&all).Error
 		require.NoError(t, err)
 		assert.Len(t, all, 2)
+
+		// Fase 3: outbox event cash_book.exchanged ikut tercatat atomik.
+		var outbox []models.PSAKEventOutbox
+		err = db.Where("event_type = ? AND reference_type = ?", "cash_book.exchanged", "cash_exchange").Find(&outbox).Error
+		require.NoError(t, err)
+		assert.Len(t, outbox, 1)
+		assert.Equal(t, res.DebitEntry.ID, outbox[0].ReferenceID)
 	})
 
 	t.Run("Fails Same Method", func(t *testing.T) {

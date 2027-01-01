@@ -88,6 +88,7 @@ func (uc *CashRegisterUsecase) OpenCashRegister(userID uint, outletID uint, req 
 				Date:        now,
 				Method:      "Cash",
 				Type:        "income",
+				Category:    "Modal Awal Laci",
 				Amount:      req.OpeningAmount,
 				Description: fmt.Sprintf("Modal Awal Kasir (%s)", user.Name),
 				Reference:   ref,

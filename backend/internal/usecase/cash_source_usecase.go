@@ -86,12 +86,18 @@ func SummarizeCashSources(rows []entity.CashSourceRow, start, end string) *entit
 
 	for _, row := range rows {
 		idx := methodIndex(row.Method)
+		catLower := strings.ToLower(strings.TrimSpace(row.Category))
+		isInternal := catLower == "modal awal laci" || catLower == "tukar kas"
 		if strings.EqualFold(row.Type, "expense") {
 			opening[idx] -= row.OpeningAmount
 			expense[idx] += row.PeriodAmount
+			// Entri internal (Tukar Kas) tetap memengaruhi saldo per metode,
+			// tetapi tidak mencemari breakdown pengeluaran operasional.
+			if isInternal {
+				continue
+			}
 			// Filter: Kelompokkan kasbon/bagi hasil ke bucket terpisah,
 			// bukan sampai "Lainnya" di chart "per Bahan"
-			catLower := strings.ToLower(strings.TrimSpace(row.Category))
 			if strings.HasPrefix(catLower, "kasbon") || strings.HasPrefix(catLower, "bagi hasil") {
 				addSourceCategory(kasbonBucket, &kasbonOrder, row.Category, idx, row.PeriodAmount)
 			} else {
@@ -103,7 +109,7 @@ func SummarizeCashSources(rows []entity.CashSourceRow, start, end string) *entit
 		income[idx] += row.PeriodAmount
 		if row.IsSales {
 			sales[idx] += row.PeriodAmount
-		} else if row.PeriodAmount != 0 {
+		} else if row.PeriodAmount != 0 && !isInternal {
 			otherIncome[idx] += row.PeriodAmount
 			addSourceCategory(incomeBucket, &incomeOrder, row.Category, idx, row.PeriodAmount)
 		}

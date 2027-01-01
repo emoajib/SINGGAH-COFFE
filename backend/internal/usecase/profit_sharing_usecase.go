@@ -1810,7 +1810,9 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 			cashBookEntry := &entity.CashBook{
 				OutletID:    effectiveOutlet,
 				Date:        time.Now(),
-				Method:      "Lainnya",
+				// Fase 3: seragamkan metode pembayaran bagi hasil (barista & owner)
+				// ke "Cash" agar selaras dengan Expense & jurnal kredit 1101 Kas.
+				Method:      "Cash",
 				Type:        "expense",
 				Category:    category,
 				Amount:      p.Amount,
@@ -1835,7 +1837,7 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 					Amount:        p.Amount,
 					Category:      "Gaji & Upah",
 					CostType:      "variable",
-					PaymentMethod: "Cash",
+					PaymentMethod: cashBookEntry.Method,
 					Date:          time.Now(),
 					Description:   desc,
 					Notes:         fmt.Sprintf("profit_sharing_period_%d", existing.ID),
@@ -1899,7 +1901,7 @@ func (uc *ProfitSharingUsecase) MarkAsPaid(id uint, outletID ...uint) error {
 					OutletID:      effectiveOutlet,
 				}
 				if ownerExpense.PaymentMethod == "" {
-					ownerExpense.PaymentMethod = "Lainnya"
+					ownerExpense.PaymentMethod = "Cash"
 				}
 				if err := tx.Create(&ownerExpense).Error; err != nil {
 					return err

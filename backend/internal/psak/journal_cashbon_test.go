@@ -173,3 +173,56 @@ func TestJournalEventHandler_OwnerPayoutJournal(t *testing.T) {
 	assert.Equal(t, [2]int64{250000, 0}, got["3103"], "prive didebit")
 	assert.Equal(t, [2]int64{0, 250000}, got["1101"], "kas dikredit")
 }
+
+// Fase 3: jurnal Tukar Kas antar akun kas (Cash <-> QRIS).
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func TestJournalEventHandler_CashBookExchangedJournal(t *testing.T) {
+	db := setupCashbonJournalDB(t)
+
+	payload, err := json.Marshal(CashExchangePayload{
+		DebitCashBookID:  101,
+		CreditCashBookID: 102,
+		FromMethod:       "Cash",
+		ToMethod:         "QRIS",
+		Amount:           150000,
+		OutletID:         1,
+		Date:             "2027-01-01",
+		Description:      "[TUKAR KAS] Cash -> QRIS: setor kas",
+	})
+	require.NoError(t, err)
+	event := &entity.EventOutbox{
+		ID: 910, EventType: "cash_book.exchanged", ReferenceType: "cash_exchange",
+		ReferenceID: 101, Payload: payload, Status: "pending",
+	}
+	require.NoError(t, NewJournalEventHandler(db).ProcessEvent(event))
+
+	got := debitCreditByCode(loadJournalItemsBySource(t, db, "cash_exchange", 101))
+	assert.Equal(t, [2]int64{150000, 0}, got["1104"], "Bank/QRIS tujuan didebit")
+	assert.Equal(t, [2]int64{0, 150000}, got["1101"], "Kas asal dikredit")
+}
+
+// Fase 3: Tukar Kas ke akun PSAK yang sama (Cash <-> Lainnya -> sama-sama 1101)
+// dilewati agar tidak membuat jurnal semu pada akun identik.
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func TestJournalEventHandler_CashBookExchangedSameAccountSkipped(t *testing.T) {
+	db := setupCashbonJournalDB(t)
+
+	payload, err := json.Marshal(CashExchangePayload{
+		DebitCashBookID:  103,
+		CreditCashBookID: 104,
+		FromMethod:       "Cash",
+		ToMethod:         "Lainnya",
+		Amount:           50000,
+		OutletID:         1,
+		Date:             "2027-01-01",
+	})
+	require.NoError(t, err)
+	event := &entity.EventOutbox{
+		ID: 911, EventType: "cash_book.exchanged", ReferenceType: "cash_exchange",
+		ReferenceID: 103, Payload: payload, Status: "pending",
+	}
+	require.NoError(t, NewJournalEventHandler(db).ProcessEvent(event))
+	var count int64
+	require.NoError(t, db.Model(&models.PSAKJournalEntry{}).Where("source_type = ? AND source_id = ?", "cash_exchange", 103).Count(&count).Error)
+	assert.Zero(t, count, "jurnal dilewati bila akun asal dan tujuan sama")
+}

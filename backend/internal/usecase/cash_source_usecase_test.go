@@ -217,3 +217,30 @@ func TestCashSource_KategoriKosongTetapLainnya(t *testing.T) {
 	}
 	assert.Empty(t, out.KasbonCategories)
 }
+
+// Fase 3: Entri internal ("Modal Awal Laci" & "Tukar Kas") tetap mengubah saldo
+// per metode agar cocok dengan Buku Kas, tetapi tidak mencemari breakdown
+// pemasukan lain maupun pengeluaran operasional.
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func TestCashSource_InternalEntriesExcludedFromCategoryBuckets(t *testing.T) {
+	rows := []entity.CashSourceRow{
+		{Method: "Cash", Type: "income", Category: "Modal Awal Laci", PeriodAmount: 300_000},
+		{Method: "Cash", Type: "expense", Category: "Tukar Kas", PeriodAmount: 100_000},
+		{Method: "QRIS", Type: "income", Category: "Tukar Kas", PeriodAmount: 100_000},
+		{Method: "Cash", Type: "income", Category: "Penjualan", IsSales: true, PeriodAmount: 50_000},
+		{Method: "Cash", Type: "expense", Category: "Operasional", PeriodAmount: 20_000},
+	}
+
+	out := SummarizeCashSources(rows, "2027-01-01", "2027-01-31")
+
+	assert.Equal(t, 230_000.0, out.ClosingCash)
+	assert.Equal(t, 100_000.0, out.ClosingQRIS)
+	assert.Equal(t, 330_000.0, out.ClosingTotal)
+	assert.Equal(t, 50_000.0, out.SalesTotal)
+	assert.Equal(t, 0.0, out.OtherIncomeTotal)
+	assert.Empty(t, out.IncomeCategories)
+	if assert.Len(t, out.ExpenseCategories, 1) {
+		assert.Equal(t, "Operasional", out.ExpenseCategories[0].Category)
+		assert.Equal(t, 20_000.0, out.ExpenseCategories[0].Total)
+	}
+}

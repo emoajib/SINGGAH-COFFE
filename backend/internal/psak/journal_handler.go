@@ -91,6 +91,19 @@ type OwnerPayoutPayload struct {
 	Date        string  `json:"date"`
 }
 
+// CashExchangePayload adalah JSON structure untuk event cash_book.exchanged (Fase 3).
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+type CashExchangePayload struct {
+	DebitCashBookID  uint    `json:"debit_cash_book_id"`
+	CreditCashBookID uint    `json:"credit_cash_book_id"`
+	FromMethod       string  `json:"from_method"`
+	ToMethod         string  `json:"to_method"`
+	Amount           float64 `json:"amount"`
+	OutletID         uint    `json:"outlet_id"`
+	Date             string  `json:"date"`
+	Description      string  `json:"description"`
+}
+
 // expenseCategoryToAccount maps expense categories to PSAK account codes.
 // Vetted by AI - Manual Review Required by Senior Engineer/Manager
 var expenseCategoryToAccount = map[string]string{
@@ -158,6 +171,8 @@ func (h *JournalEventHandler) ProcessEvent(event *entity.EventOutbox) error {
 		return h.handleInvestorLoanIn(event)
 	case "investor.loan_payment":
 		return h.handleInvestorLoanPayment(event)
+	case "cash_book.exchanged":
+		return h.handleCashBookExchanged(event)
 	default:
 		// Unknown events: log and skip (jangan block queue processing)
 		log.Printf("[JournalHandler] WARN: unknown event type %s (id=%d), skipping", event.EventType, event.ID)
@@ -661,6 +676,81 @@ func (h *JournalEventHandler) handleOwnerPayout(event *entity.EventOutbox) error
 		Date:        parseEventTime(payload.Date),
 		Description: desc,
 		SourceType:  "profit_sharing_owner",
+		SourceID:    &sourceID,
+		Status:      "posted",
+		OutletID:    payload.OutletID,
+	}
+	return h.postJournal(event, entry, items, "")
+}
+
+// methodToCashAccountCode memetakan metode Buku Kas ke akun kas/bank PSAK.
+func methodToCashAccountCode(method string) string {
+	switch method {
+	case "QRIS", "Transfer", "Bank":
+		return "1104" // Bank / QRIS
+	default:
+		return "1101" // Kas
+	}
+}
+
+// handleCashBookExchanged mencatat mutasi antar akun kas (Tukar Kas):
+//
+//	DR akun tujuan (1101 Kas atau 1104 Bank/QRIS)
+//	CR akun asal   (1101 Kas atau 1104 Bank/QRIS)
+//
+// Jika kedua metode bermuara ke akun yang sama (mis. Cash <-> Lainnya),
+// jurnal dilewati agar tidak membuat entri DR/CR pada akun identik.
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func (h *JournalEventHandler) handleCashBookExchanged(event *entity.EventOutbox) error {
+	var payload CashExchangePayload
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		return fmt.Errorf("unmarshal cash exchange payload: %w", err)
+	}
+	if payload.Amount <= 0 {
+		return nil
+	}
+	fromCode := methodToCashAccountCode(payload.FromMethod)
+	toCode := methodToCashAccountCode(payload.ToMethod)
+	if fromCode == toCode {
+		log.Printf("[JournalHandler] INFO: skip cash_book.exchanged id=%d (%s -> %s sama-sama akun %s)", event.ID, payload.FromMethod, payload.ToMethod, fromCode)
+		return nil
+	}
+	accounts, err := h.lookupAccounts(payload.OutletID, fromCode, toCode)
+	if err != nil {
+		return fmt.Errorf("lookup accounts: %w", err)
+	}
+	entryNumber, err := h.journalRepo.GetNextEntryNumber(payload.OutletID)
+	if err != nil {
+		return fmt.Errorf("get entry number: %w", err)
+	}
+	desc := payload.Description
+	if desc == "" {
+		desc = fmt.Sprintf("Tukar Kas %s -> %s", payload.FromMethod, payload.ToMethod)
+	}
+	sourceID := payload.DebitCashBookID
+	items := []entity.JournalEntryItem{
+		{
+			AccountID:   accounts[toCode].ID,
+			AccountCode: accounts[toCode].Code,
+			AccountName: accounts[toCode].Name,
+			Debit:       toIDR(payload.Amount),
+			Description: desc,
+			OutletID:    payload.OutletID,
+		},
+		{
+			AccountID:   accounts[fromCode].ID,
+			AccountCode: accounts[fromCode].Code,
+			AccountName: accounts[fromCode].Name,
+			Credit:      toIDR(payload.Amount),
+			Description: desc,
+			OutletID:    payload.OutletID,
+		},
+	}
+	entry := &entity.JournalEntry{
+		EntryNumber: entryNumber,
+		Date:        parseEventTime(payload.Date),
+		Description: desc,
+		SourceType:  "cash_exchange",
 		SourceID:    &sourceID,
 		Status:      "posted",
 		OutletID:    payload.OutletID,
