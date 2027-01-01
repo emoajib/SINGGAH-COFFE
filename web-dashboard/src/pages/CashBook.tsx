@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { CashBook } from "../types"
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card"
 import { Button } from "../components/ui/button"
@@ -11,6 +12,7 @@ import { useStockValuation } from "../hooks/useIngredients"
 import { useCan } from "../hooks/usePermissions"
 import { useToast } from "../hooks/use-toast"
 import { formatNumber } from "../lib/utils"
+import { CashBookService } from "../services/cashBookService"
 import ExchangeCashModal from "../components/cash/ExchangeCashModal"
 import CashSourceBreakdownPanel from "../components/cash/CashSourceBreakdownPanel"
 
@@ -24,6 +26,7 @@ export default function CashBookPage() {
   // Tab: riwayat entri kas vs laporan sumber dana Cash & QRIS.
   const [view, setView] = useState<"history" | "source">("history")
 
+  const queryClient = useQueryClient()
   const { data: stockValuation } = useStockValuation()
   const { items, isLoading, refetch, createMut, updateMut, deleteMut, syncMut } = useCashBook({
     start: startDate || undefined,
@@ -31,6 +34,17 @@ export default function CashBookPage() {
     method: methodFilter || undefined,
     type: typeFilter || undefined,
     category: categoryFilter || undefined,
+  })
+  // Fase 5 (BUG-059): kartu saldo & ringkasan Buku Kas bersifat display-only
+  // dari endpoint otoritatif backend (/cash-book/source-breakdown), termasuk
+  // saldo awal (opening) sehingga konsisten dengan tab Sumber Dana.
+  const { data: sourceSummary, refetch: refetchSummary } = useQuery({
+    queryKey: ["cash-source-breakdown", startDate || "", endDate || ""],
+    queryFn: () => CashBookService.getSourceBreakdown({
+      start: startDate || undefined,
+      end: endDate || undefined,
+    }),
+    staleTime: 30_000,
   })
 
   // Vetted by AI - Manual Review Required by Senior Engineer/Manager
@@ -58,29 +72,31 @@ export default function CashBookPage() {
     (it.investor_name && it.investor_name.toLowerCase().includes(search.toLowerCase()))
   )
 
-  const totalIncome = items.filter(i => i.type === 'income').reduce((s, i) => s + i.amount, 0)
-  const totalExpense = items.filter(i => i.type === 'expense').reduce((s, i) => s + i.amount, 0)
+  // Fase 5 (BUG-059): seluruh angka kartu berasal dari DTO backend,
+  // dilarang menjumlahkan ulang dari items terfilter.
+  const totalIncome = sourceSummary?.income_total ?? 0
+  const totalExpense = sourceSummary?.expense_total ?? 0
 
-  // Saldo breakdown per metode pembayaran
-  const incomeCash = items.filter(i => i.type === 'income' && i.method === 'Cash').reduce((s, i) => s + i.amount, 0)
-  const expenseCash = items.filter(i => i.type === 'expense' && i.method === 'Cash').reduce((s, i) => s + i.amount, 0)
-  const saldoCash = incomeCash - expenseCash
+  const incomeCash = sourceSummary?.income_cash ?? 0
+  const expenseCash = sourceSummary?.expense_cash ?? 0
+  const saldoCash = sourceSummary?.closing_cash ?? 0
 
-  const incomeQris = items.filter(i => i.type === 'income' && (i.method === 'QRIS' || i.method === 'Transfer')).reduce((s, i) => s + i.amount, 0)
-  const expenseQris = items.filter(i => i.type === 'expense' && (i.method === 'QRIS' || i.method === 'Transfer')).reduce((s, i) => s + i.amount, 0)
-  const saldoQris = incomeQris - expenseQris
+  const incomeQris = sourceSummary?.income_qris ?? 0
+  const expenseQris = sourceSummary?.expense_qris ?? 0
+  const saldoQris = sourceSummary?.closing_qris ?? 0
 
-  // Metode "Lainnya" (e-wallet, dll.) dipisah agar tidak mengaburkan Cash/QRIS.
-  const incomeLainnya = items.filter(i => i.type === 'income' && i.method === 'Lainnya').reduce((s, i) => s + i.amount, 0)
-  const expenseLainnya = items.filter(i => i.type === 'expense' && i.method === 'Lainnya').reduce((s, i) => s + i.amount, 0)
-  const saldoLainnya = incomeLainnya - expenseLainnya
+  const incomeLainnya = sourceSummary?.income_other ?? 0
+  const expenseLainnya = sourceSummary?.expense_other ?? 0
+  const saldoLainnya = sourceSummary?.closing_other ?? 0
 
-  const totalSaldo = totalIncome - totalExpense
+  const totalSaldo = sourceSummary?.closing_total ?? 0
 
-  // Ringkasan per kategori (R5)
-  const bahanExpense = items.filter(i => i.type === "expense" && (i.category || "").toLowerCase().includes("bahan")).reduce((s, i) => s + i.amount, 0)
-  const totalExpenseAll = items.filter(i => i.type === "expense").reduce((s, i) => s + i.amount, 0)
-  const totalIncomeAll = items.filter(i => i.type === "income").reduce((s, i) => s + i.amount, 0)
+  // Ringkasan per kategori dari backend (R5 / Fase 5)
+  const bahanExpense = sourceSummary?.expense_categories?.find(
+    (c) => c.category.toLowerCase().includes("bahan")
+  )?.total ?? 0
+  const totalExpenseAll = totalExpense
+  const totalIncomeAll = totalIncome
 
   // Tren pengeluaran bahan baku per bahan (parse "Pembelian: <nama>")
   const perBahanMap = new Map<string, number>()
@@ -132,6 +148,7 @@ export default function CashBookPage() {
         await createMut.mutateAsync(formData)
         toast({ title: "Berhasil", description: "Entri Buku Kas ditambahkan", variant: "success" })
       }
+      queryClient.invalidateQueries({ queryKey: ["cash-source-breakdown"] })
       setIsModalOpen(false)
     } catch (e: any) {
       toast({ title: "Gagal", description: e.response?.data?.error || "Gagal menyimpan", variant: "error" })
@@ -142,6 +159,7 @@ export default function CashBookPage() {
     if (!window.confirm("Hapus entri Buku Kas ini?")) return
     try {
       await deleteMut.mutateAsync(id)
+      queryClient.invalidateQueries({ queryKey: ["cash-source-breakdown"] })
       toast({ title: "Berhasil", description: "Entri dihapus", variant: "success" })
     } catch (e: any) {
       toast({ title: "Gagal", description: e.response?.data?.error || "Gagal menghapus", variant: "error" })
@@ -151,6 +169,7 @@ export default function CashBookPage() {
   const handleSync = async () => {
     try {
       const res = await syncMut.mutateAsync()
+      queryClient.invalidateQueries({ queryKey: ["cash-source-breakdown"] })
       toast({ title: "Sinkron selesai", description: res.message, variant: "success" })
     } catch (e: any) {
       toast({ title: "Gagal", description: e.response?.data?.error || "Gagal sinkronisasi", variant: "error" })
@@ -191,7 +210,7 @@ export default function CashBookPage() {
               Sumber Dana Cash &amp; QRIS
             </button>
           </div>
-          <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isLoading}>
+          <Button variant="outline" size="sm" onClick={() => { refetch(); refetchSummary() }} disabled={isLoading}>
             {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Segarkan"}
           </Button>
           {canSync && (
@@ -423,7 +442,7 @@ export default function CashBookPage() {
               Rp {formatNumber(totalSaldo)}
             </div>
             <p className="text-[11px] text-blue-600 mt-1">
-              Total saldo bersih (Cash + QRIS + Lainnya)
+              Saldo akhir backend (termasuk saldo awal)
             </p>
           </CardContent>
         </Card>

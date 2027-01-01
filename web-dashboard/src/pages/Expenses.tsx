@@ -1364,6 +1364,11 @@ export default function Expenses() {
                                 <option value="Pemasaran / Marketing">Pemasaran / Marketing</option>
                                 <option value="Lainnya">Lainnya</option>
                             </select>
+                            {formData.category === "Bahan Baku (HPP)" && (
+                                <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5 leading-snug">
+                                    Saran: untuk pembelian bahan baku, gunakan menu <strong>Bahan Baku → Stok Masuk</strong> agar stok, valuasi aset, Buku Kas, dan jurnal PSAK terhubung satu jalur.
+                                </p>
+                            )}
                         </div>
                     </div>
 
