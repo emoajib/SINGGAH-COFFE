@@ -71,7 +71,7 @@ RESULT="$(MYSQL_PWD="$DB_PASSWORD" mysql \
     --database="$DB_NAME" \
     --batch --skip-column-names 2>"$ERR_FILE" <<'SQL'
 SELECT 'inv1_order_cashbook_diff',
-       ROUND(COALESCE((SELECT SUM(total_amount) FROM orders WHERE deleted_at IS NULL AND payment_status = 'Paid'), 0)
+       ROUND(COALESCE((SELECT SUM(total_amount) FROM orders WHERE deleted_at IS NULL AND status = 'Completed' AND payment_status = 'Paid'), 0)
            - COALESCE((SELECT SUM(amount) FROM cash_books WHERE deleted_at IS NULL AND reference LIKE 'order:%' AND type = 'income'), 0));
 
 SELECT 'inv2_expense_cashbook_diff',

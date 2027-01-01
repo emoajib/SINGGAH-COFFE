@@ -155,3 +155,51 @@ func TestCashBookUsecase_ValidationAndNormalization(t *testing.T) {
 	}, 1)
 	assert.Error(t, err)
 }
+
+// BUG-062: aturan Satu Pintu Ubah/Hapus melarang modifikasi/penghapusan sepihak
+// entri sistem (expense, order, bagi hasil, kasbon) langsung dari Buku Kas.
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func TestBUG062_BlockDirectSystemEntryMutation(t *testing.T) {
+	db := setupSimulationDB(t)
+	uc := NewCashBookUsecase(db)
+	when := time.Date(2027, 1, 1, 10, 0, 0, 0, time.UTC)
+
+	cases := []struct {
+		ref      string
+		typ      string
+		wantHint string
+	}{
+		{"expense:400", "expense", "menu Pengeluaran"},
+		{"order:2505", "income", "menu Order"},
+		{"profit-sharing:1:person:1", "expense", "menu Bagi Hasil"},
+		{"profit-sharing-owner:1:person:2", "expense", "menu Bagi Hasil"},
+		{"cashbon:9", "expense", "menu Kasbon"},
+	}
+	for _, tc := range cases {
+		created, err := uc.Create(&entity.CashBook{
+			Date: when, Method: "Cash", Type: tc.typ, Amount: 50000, Description: "sys", Reference: tc.ref,
+		}, 1)
+		require.NoError(t, err)
+
+		_, err = uc.Update(created.ID, &entity.CashBook{
+			Date: when, Method: "Cash", Type: tc.typ, Amount: 99000, Description: "ubah", Reference: tc.ref,
+		}, 1)
+		require.Error(t, err, "Update harus ditolak untuk %s", tc.ref)
+		assert.Contains(t, err.Error(), tc.wantHint)
+
+		err = uc.Delete(created.ID, 1)
+		require.Error(t, err, "Delete harus ditolak untuk %s", tc.ref)
+		assert.Contains(t, err.Error(), tc.wantHint)
+	}
+
+	// Entri manual tetap bebas diubah dan dihapus.
+	manual, err := uc.Create(&entity.CashBook{
+		Date: when, Method: "Cash", Type: "income", Amount: 10000, Description: "manual",
+	}, 1)
+	require.NoError(t, err)
+	_, err = uc.Update(manual.ID, &entity.CashBook{
+		Date: when, Method: "Cash", Type: "income", Amount: 20000, Description: "manual edited", Reference: manual.Reference,
+	}, 1)
+	assert.NoError(t, err)
+	assert.NoError(t, uc.Delete(manual.ID, 1))
+}

@@ -184,6 +184,27 @@ func (uc *CashBookUsecase) Create(c *entity.CashBook, outletID ...uint) (*entity
 	return &resp, nil
 }
 
+// checkSystemCashBookMutation menjaga aturan "Satu Pintu Ubah/Hapus" (BUG-062):
+// entri otomatis dari dokumen sumber (order, expense, bagi hasil, kasbon)
+// tidak boleh diubah/dihapus sepihak di Buku Kas agar Buku Kas, modul asal,
+// dan jurnal PSAK tidak pernah timpang.
+// Vetted by AI - Manual Review Required by Senior Engineer/Manager
+func checkSystemCashBookMutation(ref, action string) error {
+	r := strings.TrimSpace(ref)
+	switch {
+	case strings.HasPrefix(r, "expense:"):
+		return fmt.Errorf("entri berasal dari Pengeluaran (%s): %s lewat menu Pengeluaran agar Buku Kas dan jurnal tetap sinkron", r, action)
+	case strings.HasPrefix(r, "order:"):
+		return fmt.Errorf("entri berasal dari Order (%s): %s lewat menu Order (Void/Batal) agar Buku Kas dan jurnal tetap sinkron", r, action)
+	case strings.HasPrefix(r, "profit-sharing:") || strings.HasPrefix(r, "profit-sharing-owner:"):
+		return fmt.Errorf("entri berasal dari Bagi Hasil (%s): %s lewat menu Bagi Hasil agar laporan dan jurnal tetap sinkron", r, action)
+	case strings.HasPrefix(r, "cashbon:"):
+		return fmt.Errorf("entri berasal dari Kasbon (%s): %s lewat menu Kasbon agar saldo dan jurnal tetap sinkron", r, action)
+	default:
+		return nil
+	}
+}
+
 func (uc *CashBookUsecase) Update(id uint, c *entity.CashBook, outletID ...uint) (*entity.CashBookResponse, error) {
 	// BUG-057: validasi & normalisasi sebelum menimpa entri lama.
 	if err := validateCashBookEntry(c); err != nil {
@@ -195,6 +216,10 @@ func (uc *CashBookUsecase) Update(id uint, c *entity.CashBook, outletID ...uint)
 	}
 	// B4: cegah update lintas outlet.
 	if err := assertOutletAccess("cash book", existing.OutletID, outletID); err != nil {
+		return nil, err
+	}
+	// BUG-062: entri sistem hanya boleh diubah dari dokumen sumbernya.
+	if err := checkSystemCashBookMutation(existing.Reference, "ubah"); err != nil {
 		return nil, err
 	}
 	existing.Date = c.Date
@@ -219,6 +244,10 @@ func (uc *CashBookUsecase) Delete(id uint, outletID ...uint) error {
 	}
 	// B4: cegah hapus lintas outlet.
 	if err := assertOutletAccess("cash book", existing.OutletID, outletID); err != nil {
+		return err
+	}
+	// BUG-062: entri sistem hanya boleh dihapus dari dokumen sumbernya.
+	if err := checkSystemCashBookMutation(existing.Reference, "hapus"); err != nil {
 		return err
 	}
 	return uc.cashBookRepo.Delete(id)
